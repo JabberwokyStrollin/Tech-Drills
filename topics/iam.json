@@ -1,0 +1,299 @@
+{
+  "topic_id": "iam",
+  "topic_label": "Identity & Access Management (IAM)",
+  "topic_color": "#4A90D9",
+  "tags": ["security", "cloud", "backend", "infrastructure", "devops"],
+  "overview_md": "# IAM (Identity and Access Management)\n\n## What Is IAM?\n\n**IAM** (Identity and Access Management) is the discipline and set of technologies that controls *who* can access *what* resources, *under what conditions*, and *with what level of privilege*. In cloud and enterprise systems, IAM is the gatekeeper that turns raw compute, storage, and network resources into governed, auditable infrastructure.\n\nAt its core, IAM answers three questions:\n1. **Authentication** — Are you who you claim to be?\n2. **Authorization** — Are you allowed to do what you're trying to do?\n3. **Accounting/Audit** — What did you do, and when?\n\nThese three concerns are sometimes called the **AAA** (Authentication, Authorization, Accounting) model.\n\n---\n\n## Core Concepts\n\n### Identity\n\nAn **identity** is any entity the system can recognize and authenticate. Identities come in several forms:\n\n- **Human users** — employees, contractors, customers\n- **Service accounts** — non-human identities used by applications and scripts\n- **Machine identities** — workloads, pods, VMs, IoT devices\n- **Federated identities** — identities asserted by an external trusted authority\n\nEach identity is typically represented by a **principal** — the subject making a request to a resource.\n\n### Credentials\n\n**Credentials** are the proof an identity provides to authenticate. Common credential types:\n\n| Type | Example |\n|------|--------|\n| Password | Static secret string |\n| API key | Long-lived token for service auth |\n| Certificate | X.509 public/private key pair |\n| Short-lived token | JWT, OAuth access token, AWS STS token |\n| Hardware key | FIDO2/WebAuthn device |\n\n### Authentication\n\n**Authentication** (AuthN) is the process of verifying identity. Key protocols and mechanisms:\n\n- **Password + MFA** (Multi-Factor Authentication) — combines something you *know* (password) with something you *have* (TOTP app, hardware key) or something you *are* (biometric)\n- **OAuth 2.0** — delegation framework; lets a user grant an app limited access to another service without sharing credentials\n- **OIDC** (OpenID Connect) — identity layer on top of OAuth 2.0; adds a signed **ID token** (JWT) so clients can verify who the user is\n- **SAML** (Security Assertion Markup Language) — XML-based standard for **SSO** (Single Sign-On) in enterprise environments\n- **LDAP** (Lightweight Directory Access Protocol) — protocol for querying directory services like Active Directory\n- **Kerberos** — ticket-based protocol widely used in on-premises Windows/AD environments\n\n### Authorization\n\n**Authorization** (AuthZ) determines what an authenticated identity is allowed to do. The main models:\n\n#### RBAC (Role-Based Access Control)\n\nPermissions are assigned to **roles**, and identities are assigned to roles. A user inherits all permissions of their role(s).\n\n```\nUser: alice\n  → Role: data-engineer\n      → Permission: s3:GetObject on arn:aws:s3:::data-lake/*\n      → Permission: glue:GetTable\n```\n\n#### ABAC (Attribute-Based Access Control)\n\nAccess decisions are made by evaluating **attributes** of the subject, resource, action, and environment against a policy. More flexible than RBAC but more complex to implement.\n\n```json\n{\n  \"condition\": {\n    \"subject.department\": \"engineering\",\n    \"resource.classification\": \"internal\",\n    \"environment.time\": \"business-hours\"\n  },\n  \"effect\": \"Allow\"\n}\n```\n\n#### PBAC (Policy-Based Access Control)\n\nA superset of ABAC; all access is governed by explicit policy documents. AWS IAM policies are a well-known example.\n\n#### ReBAC (Relationship-Based Access Control)\n\nAccess is granted based on the *relationship* between a subject and a resource object (e.g., Google Zanzibar's model). Used in Google Drive: \"alice is an editor of document X\" grants edit access recursively.\n\n#### MAC (Mandatory Access Control)\n\nThe system enforces access based on security labels (classifications). Users cannot override these labels. Used in military/government systems and **SELinux** (Security-Enhanced Linux).\n\n#### DAC (Discretionary Access Control)\n\nResource owners control access and can delegate it. Traditional UNIX file permissions are DAC.\n\n---\n\n## Policies and Permissions\n\nA **policy** is a document that defines allowed (or denied) actions. In AWS IAM, policies are JSON:\n\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\n        \"s3:GetObject\",\n        \"s3:PutObject\"\n      ],\n      \"Resource\": \"arn:aws:s3:::my-bucket/*\",\n      \"Condition\": {\n        \"StringEquals\": {\n          \"aws:RequestedRegion\": \"us-east-1\"\n        }\n      }\n    }\n  ]\n}\n```\n\nKey policy evaluation rules:\n- **Explicit Deny always wins** — even if an Allow exists, a Deny in any policy overrides it\n- **Default Deny** — everything not explicitly allowed is implicitly denied\n- **Policy evaluation order**: SCPs → resource-based → identity-based → permission boundaries → session policies\n\n### Permission Boundaries\n\nA **permission boundary** is an advanced IAM feature that sets the *maximum* permissions an identity-based policy can grant. It does not itself grant permissions — it caps them. Useful for safely delegating IAM administration to developers.\n\n```\nEffective permissions = (Identity policy) ∩ (Permission boundary)\n```\n\n### Service Control Policies (SCPs)\n\n**SCPs** (Service Control Policies) are AWS Organizations guardrails applied at the organization, OU (Organizational Unit), or account level. They define the maximum permissions any principal in that scope can ever have, regardless of what IAM policies say.\n\n---\n\n## AWS IAM Deep Dive\n\n### IAM Principals in AWS\n\n| Principal Type | Description |\n|---------------|-------------|\n| IAM User | Long-lived identity with access keys or password |\n| IAM Group | Collection of users; policies attach to the group |\n| IAM Role | Assumable identity; no permanent credentials |\n| Service principal | AWS service (e.g., Lambda, EC2) acting on your behalf |\n| Federated identity | External IdP user mapped to a role |\n\n### IAM Roles and AssumeRole\n\nAn **IAM role** is a temporary identity that any trusted principal can *assume*. When a principal calls `sts:AssumeRole`, **AWS STS** (Security Token Service) issues short-lived credentials (access key + secret + session token, typically 1–12 hours).\n\n```bash\naws sts assume-role \\\n  --role-arn arn:aws:iam::123456789012:role/DataEngineerRole \\\n  --role-session-name my-session\n```\n\nResponse includes `AccessKeyId`, `SecretAccessKey`, `SessionToken`, and `Expiration`.\n\nThis is the foundation of **cross-account access**: Account A's Lambda can assume a role in Account B if Account B's role has a trust policy allowing it.\n\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [{\n    \"Effect\": \"Allow\",\n    \"Principal\": {\n      \"AWS\": \"arn:aws:iam::111111111111:role/LambdaRole\"\n    },\n    \"Action\": \"sts:AssumeRole\"\n  }]\n}\n```\n\n### Instance Profiles and IRSA\n\n- **Instance Profile**: Mechanism to attach an IAM role to an EC2 instance. The instance metadata service (IMDS) at `169.254.169.254` vends rotating credentials.\n- **IRSA** (IAM Roles for Service Accounts): Kubernetes (EKS) feature that maps a K8s service account to an IAM role using **OIDC** (OpenID Connect) federation. Pods get scoped credentials without node-level blast radius.\n\n```yaml\n# Annotate the K8s ServiceAccount\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: spark-job-sa\n  annotations:\n    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/SparkJobRole\n```\n\n### Resource-Based Policies vs. Identity-Based Policies\n\n| | Identity-Based | Resource-Based |\n|--|--|--|\n| Attached to | IAM user, group, or role | The resource itself (S3 bucket, KMS key, SQS queue) |\n| Cross-account | Requires role assumption | Can grant cross-account directly |\n| Example | IAM managed policy | S3 bucket policy |\n\n---\n\n## Federation and SSO\n\n### Identity Federation\n\n**Identity federation** lets users authenticate with an external **IdP** (Identity Provider) and get mapped to cloud roles — no need to create individual IAM users.\n\n- **SAML 2.0 federation**: Enterprise users in Active Directory authenticate via SAML; AWS maps the assertion to an IAM role.\n- **OIDC federation**: GitHub Actions, GitLab CI, Kubernetes workloads can authenticate using OIDC tokens; AWS STS validates the token signature and issues role credentials.\n\n### AWS IAM Identity Center (formerly SSO)\n\n**AWS IAM Identity Center** is a managed SSO service for AWS Organizations. It centralizes access across multiple accounts and integrates with external IdPs (Okta, Azure AD, etc.) via SAML or SCIM (System for Cross-domain Identity Management) for automated provisioning.\n\n### OAuth 2.0 Flows\n\n| Flow | Use Case |\n|------|----------|\n| Authorization Code + PKCE | Web/mobile apps acting on behalf of a user |\n| Client Credentials | Machine-to-machine (M2M), no user involved |\n| Device Code | CLIs and devices with no browser |\n| Implicit | Deprecated; replaced by Auth Code + PKCE |\n\n**PKCE** (Proof Key for Code Exchange) prevents authorization code interception attacks in public clients (mobile/SPA apps).\n\n---\n\n## Least Privilege and Zero Trust\n\n### Principle of Least Privilege\n\nThe **principle of least privilege** states that every identity should have only the minimum permissions needed to perform its function, and no more. In practice:\n\n- Use **IAM Access Analyzer** to identify unused permissions and tighten policies\n- Prefer **roles over users** (short-lived credentials > long-lived access keys)\n- Apply **permission boundaries** when delegating IAM management\n- Review and rotate credentials regularly\n\n### Zero Trust Architecture\n\n**Zero Trust** is a security model that eliminates implicit trust based on network location. Core tenets:\n\n- **Verify explicitly** — always authenticate and authorize every request, regardless of source\n- **Least privilege** — minimize access scope and duration\n- **Assume breach** — design as if the network is already compromised\n\nIn practice, Zero Trust implementations use tools like mutual TLS (**mTLS**), **BeyondCorp**-style proxies, and short-lived credentials.\n\n---\n\n## JWTs and Tokens\n\nA **JWT** (JSON Web Token) is a compact, URL-safe token format used to represent claims between parties. Structure:\n\n```\nheader.payload.signature\n```\n\n```json\n// Header\n{ \"alg\": \"RS256\", \"typ\": \"JWT\" }\n\n// Payload\n{\n  \"sub\": \"user-123\",\n  \"iss\": \"https://auth.example.com\",\n  \"aud\": \"my-api\",\n  \"exp\": 1717200000,\n  \"iat\": 1717196400,\n  \"roles\": [\"data-engineer\"]\n}\n```\n\nThe signature is computed over the header + payload using the issuer's private key. Verifiers validate it with the public key from the issuer's **JWKS** (JSON Web Key Set) endpoint.\n\n- **Access token**: Short-lived (minutes–hours), proves authorization to a resource server\n- **Refresh token**: Long-lived, used to get new access tokens without re-authentication\n- **ID token**: Carries user identity claims (OIDC); consumed by the client app, not passed to APIs\n\n**Token introspection** is the process of calling the authorization server to validate a token at runtime rather than verifying the signature locally. More secure (catches revoked tokens) but adds latency.\n\n---\n\n## Kubernetes RBAC\n\nKubernetes has its own RBAC system independent of cloud IAM.\n\n```yaml\n# ClusterRole grants read access to pods cluster-wide\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: pod-reader\nrules:\n- apiGroups: [\"\"]          # \"\" = core API group\n  resources: [\"pods\"]\n  verbs: [\"get\", \"list\", \"watch\"]\n---\n# ClusterRoleBinding binds the role to a service account\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: read-pods-binding\nsubjects:\n- kind: ServiceAccount\n  name: monitoring-agent\n  namespace: monitoring\nroleRef:\n  kind: ClusterRole\n  name: pod-reader\n  apiGroup: rbac.authorization.k8s.io\n```\n\nKey K8s RBAC objects:\n\n| Object | Scope | Purpose |\n|--------|-------|---------|\n| Role | Namespace | Grants permissions within one namespace |\n| ClusterRole | Cluster-wide | Grants permissions across all namespaces |\n| RoleBinding | Namespace | Binds a Role or ClusterRole to subjects in a namespace |\n| ClusterRoleBinding | Cluster-wide | Binds a ClusterRole to subjects cluster-wide |\n\n---\n\n## Secrets Management\n\nManaging secrets (passwords, API keys, TLS certificates) is a critical IAM-adjacent concern.\n\n- **AWS Secrets Manager**: Stores, rotates, and audits secrets; supports automatic rotation for RDS passwords\n- **AWS Parameter Store** (SSM): Lighter-weight; stores config and secrets; free tier available\n- **HashiCorp Vault**: Open-source secrets engine; supports dynamic secrets (generates short-lived DB credentials on demand), PKI, and transit encryption\n- **Kubernetes Secrets**: Base64-encoded, stored in etcd; should be encrypted at rest and ideally replaced with an external secrets operator\n\n**Dynamic secrets** are credentials generated on-demand by a secrets engine and auto-revoked after a TTL. They dramatically reduce the blast radius of a credential leak.\n\n---\n\n## Audit, Monitoring, and Compliance\n\n- **AWS CloudTrail**: Records every API call made in an account — who called what, from where, and when. Essential for IAM forensics.\n- **AWS Config**: Tracks resource configuration changes; can detect when IAM policies become overly permissive.\n- **IAM Access Analyzer**: Identifies resources accessible from outside your account or organization; generates least-privilege policy recommendations.\n- **AWS GuardDuty**: Threat detection that flags anomalous IAM behavior (e.g., credential use from unusual geo, policy exfiltration patterns).\n\n---\n\n## Common Vulnerabilities and Misconfigurations\n\n| Misconfiguration | Risk | Mitigation |\n|---|---|---|\n| Long-lived IAM access keys | Credential theft | Use roles; rotate keys; prefer IRSA/instance profiles |\n| Overly permissive `*:*` policies | Privilege escalation | Scope actions and resources explicitly |\n| Public S3 bucket policies | Data exposure | Block public access settings + bucket policies |\n| No MFA on root account | Account takeover | Enable hardware MFA on root; never use root day-to-day |\n| PassRole privilege escalation | Lateral movement | Restrict `iam:PassRole` tightly; audit who can pass which roles |\n| Confused deputy problem | Cross-service abuse | Use `aws:SourceArn` / `aws:SourceAccount` conditions |\n\n### The Confused Deputy Problem\n\nThe **confused deputy** is a class of privilege escalation where a service with broad permissions is tricked by a less-privileged caller into acting on resources the caller couldn't access directly. Mitigated by requiring the requesting service to pass its own ARN in a condition:\n\n```json\n{\n  \"Condition\": {\n    \"ArnEquals\": {\n      \"aws:SourceArn\": \"arn:aws:lambda:us-east-1:123456789012:function:my-func\"\n    }\n  }\n}\n```\n\n### PassRole Privilege Escalation\n\n`iam:PassRole` lets a caller attach a role to a service (e.g., pass a role to a Lambda function). If a low-privilege user can `PassRole` an admin-level role to a service they control, they effectively gain admin access. Always scope `iam:PassRole` to specific role ARNs.\n\n---\n\n## GCP and Azure IAM Comparison\n\n| Concept | AWS | GCP | Azure |\n|---------|-----|-----|-------|\n| Core policy model | Identity + resource policies | IAM bindings on every resource | RBAC roles + Azure Policy |\n| Role assignment unit | Principal + policy attachment | Member + role binding on resource | Security principal + role + scope |\n| Short-lived creds | STS AssumeRole | Workload Identity Federation | Managed Identity / Service Principal |\n| Org-level guardrails | SCPs | Org policies | Azure Policy / Management Groups |\n| Audit log | CloudTrail | Cloud Audit Logs | Azure Monitor / Activity Log |\n\n---\n\n## Staff-Level Considerations\n\n- **IAM as code**: Define all policies, roles, and permission boundaries in Terraform or CDK. Review through PRs. Prevents drift.\n- **Break-glass accounts**: Pre-provision emergency admin access with MFA, strictly audited, never used in normal operations.\n- **Multi-account strategy**: Separate prod, staging, and tooling accounts. Use AWS Organizations + SCPs to enforce account-level guardrails.\n- **Token vending machines**: Internal services that dispense short-lived scoped credentials to workloads based on verified identity — avoids static secret sprawl.\n- **Workload identity at scale**: In a Kubernetes-heavy org, every workload gets its own service account + IRSA role. Automate with admission webhooks or an operator.\n- **Just-in-time (JIT) access**: Provision elevated access only when needed, for a bounded duration (e.g., via AWS IAM Identity Center access requests or Teleport). Eliminates standing privilege.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What does IAM stand for, and what three fundamental questions does it answer?",
+      "a": "IAM stands for Identity and Access Management. It answers: Authentication (are you who you claim to be?), Authorization (are you allowed to do what you're trying to do?), and Accounting/Audit (what did you do and when?). Together these form the AAA model."
+    },
+    {
+      "id": 2,
+      "q": "What is the difference between authentication (AuthN) and authorization (AuthZ)?",
+      "a": "Authentication verifies identity — it confirms you are who you claim to be. Authorization determines what an authenticated identity is permitted to do. Passing AuthN does not automatically grant any permissions; AuthZ governs that separately."
+    },
+    {
+      "id": 3,
+      "q": "What is a principal in IAM?",
+      "a": "A principal is the entity making a request to a resource — it is the subject of an access control decision. Principals include IAM users, IAM roles, AWS services, federated identities, and anonymous users in some systems."
+    },
+    {
+      "id": 4,
+      "q": "What types of identities exist beyond human users in a typical IAM system?",
+      "a": "Service accounts are non-human identities used by applications and automated scripts. Machine identities cover workloads, pods, VMs, and IoT devices. Federated identities are asserted by external trusted identity providers and mapped to local roles."
+    },
+    {
+      "id": 5,
+      "q": "What is RBAC and how does permission inheritance work within it?",
+      "a": "RBAC (Role-Based Access Control) assigns permissions to named roles, and identities are then assigned to roles. A user or service account inherits all permissions of every role it holds. This simplifies administration because updating a role's permissions immediately affects all holders of that role."
+    },
+    {
+      "id": 6,
+      "q": "How does ABAC differ from RBAC?",
+      "a": "ABAC (Attribute-Based Access Control) makes access decisions by evaluating attributes of the subject, resource, action, and environment against a policy expression — not just a role assignment. This allows much finer-grained, context-aware decisions (e.g., allow access only during business hours) but is more complex to design and debug than RBAC."
+    },
+    {
+      "id": 7,
+      "q": "What is ReBAC and what problem does it solve that RBAC cannot?",
+      "a": "ReBAC (Relationship-Based Access Control) grants access based on the relationship between a subject and a specific resource object, such as 'alice is an editor of document X.' RBAC cannot efficiently model per-object permissions for millions of objects; ReBAC (as implemented in Google Zanzibar) handles this through graph traversal of ownership and membership relationships."
+    },
+    {
+      "id": 8,
+      "q": "What is the explicit deny rule in AWS IAM policy evaluation?",
+      "a": "An explicit Deny in any policy always overrides any number of Allow statements. If a permission boundary, SCP, or any attached policy contains a Deny for an action, the action is blocked regardless of what identity-based policies say. Everything not explicitly allowed is also implicitly denied by default."
+    },
+    {
+      "id": 9,
+      "q": "What is the order in which AWS IAM evaluates policies?",
+      "a": "AWS evaluates in this order: SCPs (organization guardrails), then resource-based policies, then identity-based policies, then permission boundaries, then session policies. At each stage a Deny immediately terminates with a deny result. Access is granted only when all applicable layers permit the action."
+    },
+    {
+      "id": 10,
+      "q": "What is an AWS IAM permission boundary and what does it actually do?",
+      "a": "A permission boundary is an IAM managed policy that caps the maximum permissions an identity-based policy can grant to a role or user. It does not itself grant permissions — effective permissions are the intersection of what the identity policy allows and what the boundary allows. It is primarily used to safely delegate IAM creation rights to developers without letting them create over-privileged roles."
+    },
+    {
+      "id": 11,
+      "q": "What is an SCP in AWS Organizations and how does it differ from an IAM policy?",
+      "a": "An SCP (Service Control Policy) is a guardrail applied to an AWS Organization, OU, or account that defines the maximum permissions any principal in that scope can ever exercise. Unlike IAM policies, SCPs do not grant permissions — they only restrict them. Even the root user of a member account cannot exceed SCP limits."
+    },
+    {
+      "id": 12,
+      "q": "What is an IAM role, and how does it differ from an IAM user?",
+      "a": "An IAM role is an assumable identity with no permanent credentials of its own. Any trusted principal can assume a role and receive short-lived STS credentials. An IAM user has a persistent identity with long-lived credentials (password and/or access keys). Roles are the preferred approach for applications, services, and cross-account access."
+    },
+    {
+      "id": 13,
+      "q": "What does AWS STS do when a principal calls AssumeRole?",
+      "a": "AWS STS (Security Token Service) validates that the requesting principal is listed in the role's trust policy, then issues a set of temporary credentials: an access key ID, a secret access key, and a session token. These credentials expire after a configurable duration (1–12 hours) and automatically rotate, limiting the damage window if they are leaked."
+    },
+    {
+      "id": 14,
+      "q": "How does cross-account access work in AWS using IAM roles?",
+      "a": "Account B creates a role with a trust policy that explicitly allows a principal (role or user) from Account A to assume it. Account A's principal calls sts:AssumeRole targeting the Account B role ARN. If permitted, STS issues temporary credentials scoped to Account B, allowing Account A's workload to act in Account B without sharing long-term credentials."
+    },
+    {
+      "id": 15,
+      "q": "What is an EC2 instance profile and why is it preferred over embedding access keys?",
+      "a": "An instance profile attaches an IAM role to an EC2 instance. The instance metadata service (IMDS) vends automatically rotating short-lived credentials to any process on the instance. This eliminates the need to embed or manage static access keys in application code or environment variables, reducing credential leak risk."
+    },
+    {
+      "id": 16,
+      "q": "What is IRSA and what security problem does it solve compared to node-level IAM roles on EKS?",
+      "a": "IRSA (IAM Roles for Service Accounts) maps a Kubernetes service account to an IAM role via OIDC federation. Each pod gets credentials scoped to its own role rather than inheriting the broader EC2 node role. This eliminates the blast radius problem where any compromised pod could use the full node-level permissions."
+    },
+    {
+      "id": 17,
+      "q": "What is the difference between an identity-based policy and a resource-based policy in AWS?",
+      "a": "An identity-based policy is attached to an IAM principal (user, group, role) and says what that principal can do. A resource-based policy is attached to the resource itself (S3 bucket, SQS queue, KMS key) and says who is allowed to access it. Resource-based policies can grant cross-account access directly without requiring role assumption."
+    },
+    {
+      "id": 18,
+      "q": "What is OIDC (OpenID Connect) and how does it relate to OAuth 2.0?",
+      "a": "OIDC (OpenID Connect) is an identity layer built on top of OAuth 2.0. OAuth 2.0 handles authorization (delegating access), but it does not define a standard way to convey identity. OIDC adds an ID token (a signed JWT) that carries verified user identity claims, allowing clients to confirm who the user is in addition to what access they have been delegated."
+    },
+    {
+      "id": 19,
+      "q": "What is SAML 2.0 used for in enterprise IAM?",
+      "a": "SAML (Security Assertion Markup Language) 2.0 is an XML-based standard used to enable SSO (Single Sign-On) between an enterprise identity provider (like Active Directory or Okta) and service providers (like AWS or SaaS applications). The IdP authenticates the user and sends a signed XML assertion to the service provider, which trusts it and grants access without requiring a separate login."
+    },
+    {
+      "id": 20,
+      "q": "What is MFA and what factors does it combine?",
+      "a": "MFA (Multi-Factor Authentication) requires a user to present credentials from at least two different categories: something you know (password or PIN), something you have (TOTP authenticator app, hardware security key), or something you are (biometric). Combining factors means that stealing a password alone is insufficient to authenticate."
+    },
+    {
+      "id": 21,
+      "q": "What is OAuth 2.0's Authorization Code flow with PKCE, and why is PKCE needed?",
+      "a": "The Authorization Code flow exchanges an authorization code (returned to the client after user consent) for access and refresh tokens. PKCE (Proof Key for Code Exchange) adds a code verifier and challenge so that even if an attacker intercepts the authorization code, they cannot exchange it for tokens without the original code verifier. It is essential for public clients (mobile apps, SPAs) that cannot securely store a client secret."
+    },
+    {
+      "id": 22,
+      "q": "What is the Client Credentials OAuth 2.0 flow used for?",
+      "a": "The Client Credentials flow is used for machine-to-machine authentication where no user is involved. The client (a service or daemon) authenticates directly to the authorization server using its client ID and secret and receives an access token. It is the standard pattern for API-to-API calls in microservices architectures."
+    },
+    {
+      "id": 23,
+      "q": "What are the three parts of a JWT and what does each contain?",
+      "a": "A JWT (JSON Web Token) has three base64url-encoded parts separated by dots. The header specifies the token type and signing algorithm. The payload contains claims (assertions) like subject, issuer, audience, expiry, and custom attributes. The signature is a cryptographic hash of the header and payload, computed with the issuer's key, allowing any party with the public key to verify authenticity and integrity."
+    },
+    {
+      "id": 24,
+      "q": "What is the difference between an access token, a refresh token, and an ID token?",
+      "a": "An access token is a short-lived credential (minutes to hours) presented to resource servers to prove authorization. A refresh token is long-lived and is used only to obtain new access tokens without requiring the user to re-authenticate. An ID token (OIDC) carries identity claims about the authenticated user and is consumed by the client application, not forwarded to APIs."
+    },
+    {
+      "id": 25,
+      "q": "What is the tradeoff between local JWT signature validation and token introspection?",
+      "a": "Local validation verifies the token's cryptographic signature using the issuer's public key — it is fast and requires no network call. However, it cannot detect revoked tokens until they expire naturally. Token introspection calls the authorization server in real time to check validity, catching revocations immediately, but adds latency and a dependency on the auth server's availability."
+    },
+    {
+      "id": 26,
+      "q": "What is JWKS and how is it used during JWT validation?",
+      "a": "A JWKS (JSON Web Key Set) is a JSON document published by an authorization server at a well-known endpoint that lists its public signing keys. A resource server validating a JWT fetches the JWKS, matches the key by the `kid` (key ID) in the JWT header, and uses it to verify the token's signature. JWKS documents should be cached with short TTLs to support key rotation."
+    },
+    {
+      "id": 27,
+      "q": "What is the principle of least privilege and how is it applied in practice?",
+      "a": "Least privilege means every identity gets only the minimum permissions required for its function, nothing more. In practice: scope IAM policies to specific actions and resource ARNs rather than wildcards, use tools like AWS IAM Access Analyzer to identify unused permissions, prefer short-lived role credentials over long-lived access keys, and review permissions regularly."
+    },
+    {
+      "id": 28,
+      "q": "What is Zero Trust architecture and how does it differ from perimeter-based security?",
+      "a": "Zero Trust eliminates the assumption that anything inside the corporate network is trustworthy. Every request — even from internal services — must be authenticated and authorized based on identity, device posture, and context. Perimeter-based security trusts everything inside the firewall, which creates enormous lateral movement opportunities once a single host is compromised."
+    },
+    {
+      "id": 29,
+      "q": "What is the confused deputy problem in cloud IAM?",
+      "a": "The confused deputy is a privilege escalation vulnerability where a privileged service is manipulated by a less-privileged caller into taking an action on resources the caller couldn't access directly. For example, a Lambda function with broad access is invoked by an untrusted source and performs actions using its own powerful role. Mitigation uses aws:SourceArn and aws:SourceAccount conditions to verify the legitimating caller identity."
+    },
+    {
+      "id": 30,
+      "q": "What is iam:PassRole privilege escalation and how do you prevent it?",
+      "a": "iam:PassRole allows a caller to attach an IAM role to an AWS service. If a low-privileged user can pass a high-privilege role to a service they control (like Lambda), they effectively acquire that role's permissions. Prevention requires scoping iam:PassRole statements to specific role ARNs or paths and auditing all principals who hold this permission."
+    },
+    {
+      "id": 31,
+      "q": "Why are long-lived IAM access keys a security risk, and what is the preferred alternative?",
+      "a": "Long-lived access keys are static credentials that do not automatically expire. If leaked — in code, logs, or environment variables — they can be exploited indefinitely until manually rotated or revoked. The preferred alternative is IAM roles with STS-vended temporary credentials, which expire automatically and are tied to the workload's identity (instance profile, IRSA, OIDC federation)."
+    },
+    {
+      "id": 32,
+      "q": "What is Kubernetes RBAC and what are its four main object types?",
+      "a": "Kubernetes RBAC governs access to the Kubernetes API using roles and bindings. The four main objects are: Role (grants permissions within a single namespace), ClusterRole (grants permissions across the entire cluster), RoleBinding (attaches a Role or ClusterRole to subjects within a namespace), and ClusterRoleBinding (attaches a ClusterRole to subjects cluster-wide)."
+    },
+    {
+      "id": 33,
+      "q": "What does a Kubernetes Role's 'verbs' field control?",
+      "a": "The verbs field lists the HTTP-like operations a role permits on the specified resources: get, list, watch, create, update, patch, delete, and deletecollection. Limiting verbs to the minimum required (e.g., read-only roles get only get, list, watch) prevents workloads from making destructive API calls even if they are compromised."
+    },
+    {
+      "id": 34,
+      "q": "How does AWS IAM Identity Center (formerly AWS SSO) differ from standalone IAM users?",
+      "a": "AWS IAM Identity Center provides centralized SSO across an entire AWS Organization, integrating with external IdPs via SAML or SCIM for automated user provisioning. Users authenticate once through their corporate identity provider and receive temporary role credentials for specific accounts and permission sets. This eliminates the need to create and manage IAM users in every member account."
+    },
+    {
+      "id": 35,
+      "q": "What is SCIM and how does it relate to IAM?",
+      "a": "SCIM (System for Cross-domain Identity Management) is a protocol for automating the exchange of user identity information between an identity provider and service providers. In IAM contexts, it allows tools like Okta or Azure AD to automatically provision and deprovision users and group memberships in downstream systems like AWS IAM Identity Center, eliminating manual account management."
+    },
+    {
+      "id": 36,
+      "q": "What is AWS CloudTrail and why is it critical for IAM security?",
+      "a": "AWS CloudTrail records every AWS API call made in an account — including the caller's identity, source IP, timestamp, request parameters, and response. It is essential for IAM forensics: detecting privilege escalation, tracing the source of unauthorized access, and meeting compliance requirements. CloudTrail logs should be shipped to an immutable, cross-account S3 bucket to prevent tampering."
+    },
+    {
+      "id": 37,
+      "q": "What does AWS IAM Access Analyzer do?",
+      "a": "IAM Access Analyzer continuously analyzes resource policies (S3 buckets, IAM roles, KMS keys, SQS queues, etc.) to identify any that grant access to principals outside your account or organization. It also generates least-privilege policy recommendations by analyzing CloudTrail to show only the actions a role actually used in recent history."
+    },
+    {
+      "id": 38,
+      "q": "What is the difference between AWS Secrets Manager and Parameter Store (SSM)?",
+      "a": "AWS Secrets Manager is purpose-built for secrets: it supports automatic rotation (including native RDS password rotation), fine-grained IAM policies, and cross-account access. Parameter Store is a lighter-weight configuration store with a free tier that handles both config values and secrets but requires you to implement rotation yourself. Secrets Manager is the right choice for database credentials and API keys that require automated rotation."
+    },
+    {
+      "id": 39,
+      "q": "What are dynamic secrets in HashiCorp Vault, and why are they more secure than static secrets?",
+      "a": "Dynamic secrets are credentials generated on demand by Vault for a specific requester with a configured TTL. For example, Vault creates a unique database user with read-only permissions, valid for one hour. After TTL expiry, Vault automatically revokes the credentials. If a dynamic secret leaks, the blast radius is bounded to the TTL window, and there is no shared credential that affects all consumers."
+    },
+    {
+      "id": 40,
+      "q": "What is MAC (Mandatory Access Control) and where is it used?",
+      "a": "MAC enforces access based on system-assigned security labels (classifications like Top Secret, Secret, Unclassified) independent of resource owner preferences. Users cannot override or transfer these labels. It is used in military and government systems and in operating system security modules like SELinux, which applies labels to processes and files to enforce policy even if a process is compromised."
+    },
+    {
+      "id": 41,
+      "q": "What is DAC (Discretionary Access Control) and how does UNIX file permissions exemplify it?",
+      "a": "DAC lets resource owners control who can access their resources and delegate access at their discretion. UNIX file permissions are a classic example: the file owner sets read, write, and execute bits for owner, group, and others, and can change them freely. The owner's discretion governs access, unlike MAC where the system enforces labels regardless of owner preference."
+    },
+    {
+      "id": 42,
+      "q": "What is the IAM trust policy on a role, and how does it differ from the permissions policy?",
+      "a": "The trust policy (also called the assume-role policy document) defines which principals are allowed to call sts:AssumeRole on the role. It controls who can become the role. The permissions policy defines what actions the role can perform once assumed. You need both: trust policy to allow assumption, permissions policy to grant capabilities after assumption."
+    },
+    {
+      "id": 43,
+      "q": "How does OIDC federation allow GitHub Actions to authenticate to AWS without long-lived secrets?",
+      "a": "GitHub Actions generates a signed OIDC token for each workflow run, identifying the repository, branch, and event. AWS is configured to trust GitHub's OIDC provider by registering its issuer URL and thumbprint. The workflow calls sts:AssumeRoleWithWebIdentity, passing the OIDC token. STS validates the token signature and claims, then issues temporary AWS credentials scoped to the specified role."
+    },
+    {
+      "id": 44,
+      "q": "What is a break-glass account and when should it be used?",
+      "a": "A break-glass account is a pre-provisioned emergency admin identity with broad permissions, MFA-protected, and only used when normal access mechanisms fail (e.g., an outage in the identity provider). All use of the account is heavily audited and should trigger alerts. It exists as a last resort and should never be used for routine operations."
+    },
+    {
+      "id": 45,
+      "q": "What is just-in-time (JIT) access and how does it improve security posture?",
+      "a": "JIT access provisions elevated permissions only when needed and for a bounded time window, then automatically revokes them. This eliminates standing privilege — attackers who compromise an identity during a quiet period find only minimal permissions. Tools like AWS IAM Identity Center access requests, Teleport, and PagerDuty's runbook integrations implement JIT workflows."
+    },
+    {
+      "id": 46,
+      "q": "What is IAM as code and why does it matter at scale?",
+      "a": "IAM as code means defining all roles, policies, and permission boundaries in infrastructure-as-code tools like Terraform or AWS CDK, committing them to version control, and applying changes through CI/CD pipelines with peer review. This prevents configuration drift, provides an auditable change history, allows policy changes to go through the same review process as application code, and makes it possible to detect unauthorized changes."
+    },
+    {
+      "id": 47,
+      "q": "What is a token vending machine pattern and why is it useful in microservices?",
+      "a": "A token vending machine is an internal service that issues short-lived, scoped credentials to workloads that prove their identity. Instead of every service holding static secrets, they authenticate to the vending machine (using an instance identity document or OIDC token), receive credentials for exactly what they need, and those credentials expire quickly. It centralizes secret issuance, removes static secret sprawl, and provides a single audit point."
+    },
+    {
+      "id": 48,
+      "q": "What is a multi-account AWS strategy and how do IAM SCPs support it?",
+      "a": "A multi-account strategy separates workloads (prod, staging, dev, security, tooling) into distinct AWS accounts to provide strong blast-radius isolation — a compromise or misconfiguration in one account cannot directly affect another. SCPs applied at the organization and OU level enforce baseline guardrails across all accounts (e.g., deny use of non-approved regions, require encryption), regardless of what individual account admins do."
+    },
+    {
+      "id": 49,
+      "q": "What is workload identity at scale in a Kubernetes environment, and how is it typically automated?",
+      "a": "At scale, every workload (Spark job, API service, batch job) should have its own Kubernetes service account mapped to its own narrowly scoped IAM role via IRSA. This is automated through admission webhooks or operators (like the EKS Pod Identity Agent introduced in 2023) that inject the correct service account annotations and role ARN bindings at pod creation time, so developers don't need to manage IAM bindings manually for each workload."
+    },
+    {
+      "id": 50,
+      "q": "What is mTLS and how does it contribute to Zero Trust?",
+      "a": "mTLS (mutual TLS) extends standard TLS by requiring both the client and the server to present and validate certificates. This means both sides authenticate each other cryptographically, not just the server. In Zero Trust architectures, mTLS between microservices ensures that even internal east-west traffic is authenticated at the transport layer, preventing a compromised service from impersonating another."
+    },
+    {
+      "id": 51,
+      "q": "What is the GCP equivalent of AWS IAM roles, and how does GCP handle workload identity?",
+      "a": "GCP uses IAM bindings on individual resources, where a service account (the equivalent of an IAM role for workloads) is granted roles via policy bindings on projects, folders, or individual resources. For GKE workloads, Workload Identity Federation maps a Kubernetes service account to a GCP service account using OIDC, analogous to AWS IRSA, eliminating the need to export JSON key files into the cluster."
+    },
+    {
+      "id": 52,
+      "q": "What is Azure Managed Identity and how does it compare to AWS instance profiles?",
+      "a": "Azure Managed Identity is an automatically managed identity in Azure AD assigned to a resource (VM, App Service, AKS pod). System-assigned identities are tied to the resource's lifecycle; user-assigned identities are standalone and can be shared. Like AWS instance profiles, managed identities vend short-lived tokens from the IMDS endpoint, eliminating the need to store credentials in application configuration."
+    },
+    {
+      "id": 53,
+      "q": "Why should Kubernetes Secrets not be the only layer of protection for sensitive values?",
+      "a": "Kubernetes Secrets are base64-encoded (not encrypted) by default in etcd storage, and any principal with get or list access to the Secrets API can retrieve them in plaintext. Proper protection requires etcd encryption at rest, RBAC policies that restrict Secret access to only the pods that need them, and ideally replacement with an external secrets operator that fetches values from Vault, AWS Secrets Manager, or a similar system at pod startup."
+    },
+    {
+      "id": 54,
+      "q": "What is the IMDS (Instance Metadata Service) and what security improvement did IMDSv2 introduce?",
+      "a": "The IMDS is an HTTP endpoint (169.254.169.254) available to EC2 instances that serves instance metadata and IAM role credentials. IMDSv2 replaced the unauthenticated IMDSv1 with a session-oriented approach: the caller must first make a PUT request to get a session token, then use it in subsequent GET requests. This prevents SSRF (Server-Side Request Forgery) attacks from stealing role credentials through the metadata endpoint."
+    },
+    {
+      "id": 55,
+      "q": "What is GuardDuty's role in IAM security monitoring?",
+      "a": "AWS GuardDuty is a threat detection service that analyzes CloudTrail, VPC Flow Logs, and DNS logs to identify anomalous IAM behavior. It flags findings like credentials used from unusual geographies, API calls consistent with reconnaissance (ListBuckets, DescribeInstances across all regions), instance credential theft (credentials used outside the instance), and policy changes that expand access. It surfaces threats that raw log analysis alone might miss."
+    },
+    {
+      "id": 56,
+      "q": "What is LDAP and how does it fit in enterprise IAM?",
+      "a": "LDAP (Lightweight Directory Access Protocol) is a protocol for querying and modifying directory services like Microsoft Active Directory. In enterprise IAM, LDAP is the underlying protocol applications use to authenticate users against AD, look up group memberships, and query user attributes. Modern systems often abstract LDAP behind SAML or OIDC federation rather than exposing raw LDAP to applications."
+    },
+    {
+      "id": 57,
+      "q": "What is Kerberos and in what environment is it most commonly found?",
+      "a": "Kerberos is a ticket-based network authentication protocol that uses a trusted Key Distribution Center (KDC) to issue encrypted tickets. It is the default authentication mechanism in Windows Active Directory environments and is used for authenticating users to on-premises services like file shares and SQL Server. Kerberos enables SSO across Windows domain-joined machines without transmitting passwords over the network."
+    },
+    {
+      "id": 58,
+      "q": "What AWS Config rule use cases are relevant to IAM?",
+      "a": "AWS Config can continuously evaluate IAM resources against rules like: iam-root-access-key-check (root account should not have access keys), iam-user-mfa-enabled (all IAM users should have MFA), iam-policy-no-statements-with-admin-access (no policies should allow *:* on *), and access-keys-rotated (keys older than N days should trigger remediation). Rules can trigger automatic remediation via Systems Manager or Lambda."
+    }
+  ]
+}

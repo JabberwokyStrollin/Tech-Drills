@@ -1,0 +1,306 @@
+{
+  "topic_id": "api-gateway",
+  "topic_label": "API Gateway",
+  "topic_color": "#4F46E5",
+  "tags": [
+    "backend",
+    "infrastructure",
+    "security",
+    "cloud",
+    "distributed-systems",
+    "devops"
+  ],
+  "overview_md": "# API Gateway\n\n## What Is an API Gateway?\n\nAn **API Gateway** is a server-side component that acts as the single entry point for all client requests to a backend system. Instead of clients calling individual microservices directly, every request passes through the gateway first. The gateway then routes each request to the appropriate upstream service, collects the response, and returns it to the caller.\n\nThink of it as a traffic cop, security checkpoint, and translator all rolled into one process sitting at the edge of your infrastructure.\n\n## Why Gateways Exist\n\nBefore API gateways became common, clients dealt with **N-tier sprawl**: calling a dozen different service endpoints, each with its own auth scheme, rate limit, and URL. This created tight coupling between clients and internal topology. Any time a service moved or split, clients had to update.\n\nA gateway solves this by giving clients a stable contract while the backend is free to evolve. It also centralizes cross-cutting concerns — authentication, logging, rate limiting, SSL/TLS (Secure Sockets Layer / Transport Layer Security) termination — so every service does not have to implement them independently.\n\n## Core Responsibilities\n\n### 1. Routing\n\n**Routing** is the most fundamental job. The gateway examines an incoming request (HTTP method, path, headers, query params) and forwards it to the correct upstream service.\n\n```\nIncoming:  GET /api/v2/orders/42\nRouted to: orders-service:8080/orders/42\n```\n\nRouting rules can be static (config file) or dynamic (pulled from a service registry like Consul or etcd).\n\n### 2. Protocol Translation\n\nClients often speak HTTP/1.1 or HTTP/2. Internal services might use **gRPC** (Google Remote Procedure Call), **WebSocket**, **AMQP** (Advanced Message Queuing Protocol), or other protocols. The gateway translates between them, shielding clients from internal wire-format decisions.\n\n### 3. SSL/TLS Termination\n\n**TLS termination** means the gateway decrypts HTTPS traffic at the edge and forwards plain HTTP to internal services (which communicate over a private, trusted network). This offloads cryptographic work from every service and centralizes certificate management.\n\n```\nClient ──HTTPS──► Gateway ──HTTP──► Service A\n                          ──HTTP──► Service B\n```\n\nSome architectures re-encrypt the internal hop (**mTLS** — mutual TLS), where both sides present certificates.\n\n### 4. Authentication and Authorization\n\nThe gateway can validate identity tokens before a request ever reaches a service.\n\n- **API Key** validation: check a header like `X-API-Key` against a known set.\n- **JWT** (JSON Web Token) verification: validate the signature and claims of a bearer token.\n- **OAuth 2.0** / **OIDC** (OpenID Connect): full token introspection or delegated auth flows.\n\nOnce identity is confirmed the gateway can forward a verified-user header (`X-User-Id: 99`) downstream, so services trust the gateway's assertion rather than re-running auth.\n\n```http\nGET /orders/42\nAuthorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...\n```\n\n### 5. Rate Limiting and Throttling\n\n**Rate limiting** caps how many requests a client can send in a time window, protecting backends from overload and abuse.\n\nCommon algorithms:\n\n| Algorithm | Behavior |\n|---|---|\n| **Token Bucket** | Accumulates tokens up to a max; each request consumes one |\n| **Leaky Bucket** | Queues requests; drains at a fixed rate |\n| **Fixed Window** | Count resets at hard interval boundaries |\n| **Sliding Window** | Rolling time window; smoother than fixed |\n\nLimits can be keyed by IP, API key, user ID, or any combination. Exceeding the limit returns **HTTP 429 Too Many Requests**.\n\n### 6. Load Balancing\n\nA gateway in front of multiple instances of the same service can distribute traffic across them. Common strategies:\n\n- **Round Robin**: requests cycle through instances in order.\n- **Least Connections**: sends to the instance with fewest active connections.\n- **Weighted**: directs proportional traffic to instances (useful for canary deploys).\n- **IP Hash / Sticky Sessions**: same client always hits the same instance.\n\n### 7. Caching\n\nThe gateway can cache responses for idempotent requests (typically `GET`). A cache hit saves a full round-trip to the upstream service.\n\n```\nClient → Gateway → [cache HIT] → Response returned immediately\nClient → Gateway → [cache MISS] → Service → Response stored + returned\n```\n\nCache keys are usually constructed from the request method, URL, and relevant headers (like `Accept-Language`).\n\n### 8. Request and Response Transformation\n\nThe gateway can rewrite requests before forwarding and rewrite responses before returning them:\n\n- **Header injection**: add `X-Correlation-Id`, `X-Forwarded-For`, or strip internal headers before responding to clients.\n- **Body transformation**: translate JSON to XML, rename fields, filter sensitive data.\n- **Path rewriting**: strip `/api/v2` prefix before forwarding to internal service.\n\n### 9. Observability\n\nBecause all traffic flows through the gateway, it is the ideal place to emit unified telemetry:\n\n- **Access logs**: one log line per request with status, latency, upstream.\n- **Metrics**: request rate, error rate, latency percentiles (p50/p95/p99).\n- **Distributed tracing**: inject `traceparent` headers (**W3C Trace Context**) or `X-B3-TraceId` (**Zipkin B3**) so traces span the entire call chain.\n\n### 10. Circuit Breaking\n\nA **circuit breaker** is a fault-tolerance pattern. If an upstream service starts returning errors or timing out at a high rate, the circuit \"opens\" and the gateway immediately fails fast with a configured error response instead of hammering an already-sick service.\n\nStates:\n\n```\nCLOSED ──(error threshold crossed)──► OPEN\n  ▲                                     │\n  └──(probe succeeds)── HALF-OPEN ◄────┘\n```\n\n- **Closed**: normal operation, requests pass through.\n- **Open**: requests are rejected immediately without contacting upstream.\n- **Half-Open**: a small probe volume is allowed through to test recovery.\n\n### 11. Service Discovery Integration\n\nIn dynamic environments (Kubernetes, AWS ECS) service instances come and go. The gateway can query a **service registry** (Consul, etcd, Kubernetes DNS, AWS Cloud Map) to get the current set of healthy endpoints for a service, rather than relying on static config.\n\n### 12. API Versioning\n\nThe gateway enforces versioning contracts:\n\n- **Path-based**: `/api/v1/users` vs `/api/v2/users` — route to different backends.\n- **Header-based**: `Accept: application/vnd.myapi.v2+json`.\n- **Subdomain-based**: `v2.api.example.com`.\n\nOld versions can be kept alive for existing clients while new versions are deployed, with the gateway handling the fan-out.\n\n## Gateway Patterns\n\n### Backend for Frontend (BFF)\n\nA **BFF** (Backend for Frontend) pattern creates a purpose-built gateway instance for each client type (mobile, web, third-party). Each BFF aggregates and shapes data specifically for its client's needs, avoiding over-fetching or under-fetching.\n\n```\nMobile App ──► Mobile BFF ──► Services\nWeb App    ──► Web BFF    ──► Services\nPartner    ──► Partner GW ──► Services\n```\n\n### Aggregation / API Composition\n\nThe gateway fans out a single client request to multiple services and merges the responses. This reduces client round-trips.\n\n```\nGET /dashboard\n  ├──► user-service   → { name, email }\n  ├──► orders-service → { recentOrders }\n  └──► billing-service→ { balance }\n  ↓\n  Combined JSON response\n```\n\n### Sidecar vs. Centralized Gateway\n\nA **centralized gateway** is a single fleet of processes at the edge. A **sidecar proxy** (as used in service meshes like Istio or Linkerd) deploys a proxy process next to every service instance. The sidecar handles east-west (service-to-service) traffic, while a centralized gateway handles north-south (external client to cluster) traffic. These roles are complementary, not mutually exclusive.\n\n## Popular Implementations\n\n| Product | Type | Notes |\n|---|---|---|\n| **AWS API Gateway** | Managed cloud | REST, HTTP, WebSocket APIs; tight AWS integration |\n| **Kong Gateway** | OSS / Enterprise | Plugin-based; runs on NGINX/OpenResty |\n| **NGINX** | Reverse proxy / GW | High-performance; config-file driven |\n| **Envoy** | Proxy / data plane | C++ core; used by Istio; rich xDS config protocol |\n| **Traefik** | Cloud-native | Docker/Kubernetes-native; auto-discovers routes |\n| **AWS App Mesh** | Service mesh | Envoy-based; manages east-west traffic on AWS |\n| **Azure API Management** | Managed cloud | Policy XML; developer portal included |\n| **Google Cloud Apigee** | Managed cloud | Analytics-heavy; designed for partner/public APIs |\n\n## Security Considerations\n\n### OWASP API Security Top 10\n\nThe **OWASP** (Open Web Application Security Project) API Security Top 10 lists the most critical risks. A gateway can mitigate many of them:\n\n- **Broken Object Level Authorization (BOLA)**: The gateway can enforce coarse-grained ownership checks before forwarding.\n- **Broken Authentication**: Centralized token validation prevents services from mishandling tokens.\n- **Unrestricted Resource Consumption**: Rate limiting and payload size limits at the gateway.\n- **Security Misconfiguration**: Centralizing TLS and header policies reduces the attack surface.\n\n### CORS\n\n**CORS** (Cross-Origin Resource Sharing) headers tell browsers which cross-origin requests are permitted. The gateway handles CORS preflight (`OPTIONS`) requests and injects `Access-Control-Allow-Origin` and related headers, so services do not have to.\n\n### WAF Integration\n\nA **WAF** (Web Application Firewall) can sit at or in front of the gateway to inspect request payloads for SQL injection, XSS (Cross-Site Scripting), and other attack patterns.\n\n## Performance and Scalability\n\n### Latency Budget\n\nEvery gateway hop adds latency. A well-tuned gateway adds <1 ms for simple pass-through; complex auth + transformation pipelines can add 5–20 ms. Profile with **p99 latency** (99th percentile), not just average.\n\n### Horizontal Scaling\n\nGateways are stateless by design (session state lives in Redis or a token store, not in-process), so you scale them horizontally behind an **NLB** (Network Load Balancer) or **ALB** (Application Load Balancer).\n\n### Keep-Alive and Connection Pooling\n\nThe gateway should maintain persistent **keep-alive** connections to upstream services rather than opening a new TCP connection per request. This dramatically reduces latency and connection overhead.\n\n## Gateway vs. Related Concepts\n\n| Concept | Scope | Typical Traffic Direction |\n|---|---|---|\n| **API Gateway** | Entry point, cross-cutting concerns | North-South (external → internal) |\n| **Reverse Proxy** | Forwards client requests to backend | North-South |\n| **Load Balancer** | Distributes traffic across instances | North-South or East-West |\n| **Service Mesh** | Service-to-service network control | East-West (internal) |\n| **CDN** (Content Delivery Network) | Caches and distributes static content | North-South |\n\nA gateway often *includes* reverse-proxy and load-balancing behavior, but its defining characteristic is the policy enforcement and API management layer on top.\n\n## Deployment Topology Example\n\n```\n                    ┌───────────────────────────────┐\n   Internet         │         API Gateway           │\n                    │  ┌────────────────────────┐   │\n   Mobile ─────────►│  │  Auth / Rate Limit /   │   │\n   Browser ─────────►│  │  Routing / Transform   │   │\n   Partner ─────────►│  └────────┬───────────────┘   │\n                    │           │                     │\n                    └───────────┼─────────────────────┘\n                                │  Private Network\n              ┌─────────────────┼──────────────┐\n              ▼                 ▼              ▼\n       user-service      orders-service   billing-service\n```\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is an API Gateway and what problem does it primarily solve?",
+      "a": "An API Gateway is a single entry-point server that sits between clients and backend services, routing every request to the appropriate upstream. It solves the N-tier sprawl problem where clients would otherwise need to know about and call every individual service directly, coupling them to internal topology."
+    },
+    {
+      "id": 2,
+      "q": "Name five cross-cutting concerns an API Gateway centralizes.",
+      "a": "Authentication/authorization, rate limiting, TLS termination, request/response logging, and distributed tracing. Centralizing these means individual services don't have to implement each concern independently, reducing duplication and inconsistency."
+    },
+    {
+      "id": 3,
+      "q": "What does TLS termination mean at a gateway, and what is the trade-off?",
+      "a": "TLS termination means the gateway decrypts HTTPS traffic at the edge and forwards plain HTTP to internal services, offloading cryptographic work and centralizing certificate management. The trade-off is that internal traffic is unencrypted; this is mitigated by trusting the internal network or re-encrypting with mTLS."
+    },
+    {
+      "id": 4,
+      "q": "What is mTLS and when would you choose it over one-sided TLS at the gateway?",
+      "a": "Mutual TLS requires both the gateway and the upstream service to present certificates, authenticating both parties. You choose it when the internal network cannot be fully trusted — for example, multi-tenant environments, strict compliance requirements, or zero-trust architectures."
+    },
+    {
+      "id": 5,
+      "q": "How does a gateway validate a JWT?",
+      "a": "The gateway extracts the bearer token from the Authorization header, verifies its signature against the issuer's public key (fetched from a JWKS — JSON Web Key Set — endpoint), and checks claims like expiry (`exp`), audience (`aud`), and issuer (`iss`). A valid token allows the request to proceed; an invalid one returns HTTP 401."
+    },
+    {
+      "id": 6,
+      "q": "What is the difference between authentication and authorization at the gateway level?",
+      "a": "Authentication confirms who the caller is — validating an API key, JWT, or OAuth token. Authorization decides what that caller is allowed to do — checking scopes, roles, or resource ownership. Gateways typically handle coarse-grained authorization (scope checks); fine-grained checks (e.g., 'does user 42 own order 99?') are usually left to the service itself."
+    },
+    {
+      "id": 7,
+      "q": "Describe the Token Bucket rate-limiting algorithm.",
+      "a": "Tokens are added to a bucket at a fixed refill rate up to a maximum capacity. Each incoming request consumes one token; if the bucket is empty the request is rejected with HTTP 429. This naturally allows short bursts (up to bucket capacity) while enforcing a sustained request rate ceiling."
+    },
+    {
+      "id": 8,
+      "q": "How does a sliding window rate limiter differ from a fixed window limiter?",
+      "a": "A fixed window resets the counter at hard clock boundaries (e.g., every minute on the minute), allowing a burst of requests right across a boundary. A sliding window tracks requests within the last N seconds from the current moment, producing a smoother limit with no boundary exploit."
+    },
+    {
+      "id": 9,
+      "q": "What HTTP status code indicates a rate limit has been exceeded, and what response header is commonly used to communicate retry timing?",
+      "a": "HTTP 429 Too Many Requests signals the caller has been throttled. The `Retry-After` header specifies how many seconds the client should wait before retrying, and `X-RateLimit-Remaining` / `X-RateLimit-Reset` are commonly used to expose current quota state."
+    },
+    {
+      "id": 10,
+      "q": "What load-balancing strategy is best for a canary deployment, and how does the gateway implement it?",
+      "a": "Weighted load balancing is ideal for canaries — you configure the gateway to send, say, 5% of traffic to the new version and 95% to the stable version. The gateway tracks two upstream pools with assigned weights and distributes traffic proportionally across them."
+    },
+    {
+      "id": 11,
+      "q": "When would you use IP-hash (sticky) routing, and what is its downside?",
+      "a": "Sticky routing ensures a client always reaches the same backend instance, which is useful when services maintain in-memory session state. The downside is uneven load distribution — if a small number of IPs generate most traffic they always hit the same instance — and failed stickiness when an instance goes down."
+    },
+    {
+      "id": 12,
+      "q": "Explain how a gateway caches responses and what makes a request cache-eligible.",
+      "a": "The gateway stores the upstream response keyed by request method, URL, and relevant headers (like Accept or Accept-Language). Only idempotent, side-effect-free methods like GET and HEAD are typically cache-eligible; POST/PUT/DELETE are not. Cache-Control headers from the upstream service control TTL and revalidation behavior."
+    },
+    {
+      "id": 13,
+      "q": "What is a circuit breaker in the gateway context and what three states does it have?",
+      "a": "A circuit breaker monitors upstream error rates and latency. In **Closed** state, requests pass through normally. When errors exceed a threshold the circuit moves to **Open**, rejecting requests immediately without contacting the upstream. After a timeout it enters **Half-Open**, allowing a probe request to test recovery before returning to Closed."
+    },
+    {
+      "id": 14,
+      "q": "How does a circuit breaker prevent a cascading failure?",
+      "a": "By failing fast when a downstream service is unhealthy, it stops threads/connections from blocking while waiting for a timeout. This frees gateway resources that would otherwise be exhausted waiting on a hung service, preventing the overload from spreading to other parts of the system."
+    },
+    {
+      "id": 15,
+      "q": "What is API composition (aggregation) at the gateway level?",
+      "a": "The gateway fans out a single client request to multiple upstream services in parallel, collects all responses, merges them into one payload, and returns a single response to the client. This reduces client round-trips and hides internal service boundaries."
+    },
+    {
+      "id": 16,
+      "q": "What is the BFF (Backend for Frontend) pattern and why is it used?",
+      "a": "A BFF is a gateway instance purpose-built for a specific client type (mobile app, web app, third-party partner). Each BFF aggregates and shapes data exactly for that client's needs, avoiding over-fetching or under-fetching. It also allows client-specific auth flows, rate limits, and versioning without polluting a shared gateway."
+    },
+    {
+      "id": 17,
+      "q": "How does an API Gateway handle protocol translation?",
+      "a": "The gateway accepts a request in the client's protocol (e.g., HTTP/1.1 REST) and translates it to the upstream's native protocol (e.g., gRPC, WebSocket, AMQP). This decouples the public API contract from internal technology choices and lets you evolve internal protocols without changing client-facing interfaces."
+    },
+    {
+      "id": 18,
+      "q": "Describe three common request transformation operations a gateway can perform.",
+      "a": "Header injection (adding `X-Correlation-Id` or stripping internal headers before responding), path rewriting (removing an `/api/v2` prefix before forwarding), and body transformation (renaming JSON fields or converting JSON to XML for a legacy upstream service)."
+    },
+    {
+      "id": 19,
+      "q": "What observability data should every gateway emit?",
+      "a": "Access logs with request method, path, status code, latency, and upstream target; metrics covering request rate, error rate, and latency percentiles (p50/p95/p99); and distributed trace headers injected into each forwarded request so the full call chain can be reconstructed in a tracing backend like Jaeger or Zipkin."
+    },
+    {
+      "id": 20,
+      "q": "What is a Correlation ID and where in a request flow is it generated?",
+      "a": "A Correlation ID (often sent as `X-Correlation-Id` or `X-Request-Id`) is a unique identifier attached to a request at the gateway. It is propagated to every downstream service so that all log lines and trace spans for a single client request can be grouped together during debugging."
+    },
+    {
+      "id": 21,
+      "q": "How does a gateway integrate with service discovery?",
+      "a": "The gateway queries a service registry (Consul, etcd, Kubernetes DNS) to resolve the current healthy endpoints for a service name. Rather than static upstream URLs in config, the gateway gets a live list of IPs and ports, enabling zero-downtime deployments and auto-healing when instances fail."
+    },
+    {
+      "id": 22,
+      "q": "What are the three most common API versioning strategies at the gateway?",
+      "a": "Path-based (`/api/v1/`, `/api/v2/`), header-based (`Accept: application/vnd.myapi.v2+json`), and subdomain-based (`v2.api.example.com`). Path-based is the most common because it is immediately visible in URLs and easy to test in a browser."
+    },
+    {
+      "id": 23,
+      "q": "How does the gateway enable sunset / deprecation of old API versions?",
+      "a": "The gateway can inject `Deprecation` and `Sunset` response headers on requests to old versions, signaling to API consumers the deprecation timeline. It can also log old-version traffic volume to measure migration progress, and eventually return HTTP 410 Gone once the version is decommissioned."
+    },
+    {
+      "id": 24,
+      "q": "What is CORS and why does it make sense to handle it at the gateway?",
+      "a": "CORS (Cross-Origin Resource Sharing) is a browser security mechanism that requires servers to explicitly permit cross-origin requests via `Access-Control-*` headers. Handling it at the gateway centralizes the policy — including preflight `OPTIONS` responses — so each service doesn't implement it independently and risk inconsistencies."
+    },
+    {
+      "id": 25,
+      "q": "What is a WAF and how does it complement a gateway?",
+      "a": "A WAF (Web Application Firewall) inspects HTTP request payloads for known attack patterns like SQL injection, XSS, and SSRF, blocking malicious traffic before it reaches the application layer. While a gateway manages API traffic, a WAF adds a deep-inspection security layer; in AWS this is AWS WAF, deployed in front of or alongside API Gateway."
+    },
+    {
+      "id": 26,
+      "q": "What is BOLA and how can a gateway help mitigate it?",
+      "a": "BOLA (Broken Object Level Authorization) occurs when a caller accesses resources they don't own (e.g., user 99 fetching order 42 that belongs to user 12). The gateway can enforce coarse checks — ensuring the token's subject matches a path parameter — but fine-grained ownership validation typically belongs in the service itself."
+    },
+    {
+      "id": 27,
+      "q": "Explain the difference between a gateway and a reverse proxy.",
+      "a": "A reverse proxy forwards client requests to backend servers and is primarily concerned with connectivity and basic load distribution. An API gateway builds on top of that by adding API-specific concerns: authentication, authorization, rate limiting, API versioning, request transformation, and observability. Every API gateway acts as a reverse proxy, but not every reverse proxy is an API gateway."
+    },
+    {
+      "id": 28,
+      "q": "How does a gateway differ from a service mesh?",
+      "a": "A gateway handles north-south traffic — requests entering the system from external clients. A service mesh manages east-west traffic — service-to-service communication inside the cluster. They are complementary: the gateway secures the edge while the mesh enforces policies on internal calls. Envoy is commonly used as the data plane for both."
+    },
+    {
+      "id": 29,
+      "q": "What is the xDS protocol and how is it relevant to gateway configuration?",
+      "a": "xDS is Envoy's dynamic configuration API — a set of gRPC services (CDS, EDS, LDS, RDS, SDS) that a control plane uses to push routing, cluster, listener, and certificate updates to Envoy instances without restarting them. It allows large gateway fleets to be reconfigured in real time from a central control plane, which is how Istio manages Envoy sidecars."
+    },
+    {
+      "id": 30,
+      "q": "Why should a gateway be stateless, and where does state live?",
+      "a": "Statelessness allows horizontal scaling — any gateway instance can handle any request without affinity. State such as rate-limit counters, token revocation lists, and circuit-breaker state is stored in a shared backing store (typically Redis) that all gateway instances read and write."
+    },
+    {
+      "id": 31,
+      "q": "What latency considerations should a Staff Engineer think about when adding middleware to a gateway pipeline?",
+      "a": "Each middleware stage (auth, rate limit, transform) adds serialized latency. You should measure p99 latency contribution of each plugin under load, not just average, because high-percentile spikes can cascade. Consider whether checks can be parallelized, and whether expensive operations (remote token introspection) can be replaced with local JWT verification or cached."
+    },
+    {
+      "id": 32,
+      "q": "What is keep-alive connection pooling between a gateway and upstreams, and why does it matter?",
+      "a": "Keep-alive pools maintain persistent TCP connections to upstream services rather than opening a new connection per request. TCP handshake and TLS negotiation each add multiple milliseconds; pooling eliminates this per-request cost. Without pooling a high-RPS (requests per second) gateway will exhaust the upstream's connection accept backlog."
+    },
+    {
+      "id": 33,
+      "q": "How does AWS API Gateway differ from a self-managed gateway like Kong?",
+      "a": "AWS API Gateway is fully managed — no servers to operate, automatic scaling, pay-per-call pricing — but is locked into AWS with less flexibility in custom logic. Kong is open-source, runs anywhere, and is highly extensible through Lua or Go plugins, but you own the operational burden of running, scaling, and upgrading it."
+    },
+    {
+      "id": 34,
+      "q": "What are the three API types supported by AWS API Gateway?",
+      "a": "REST APIs (feature-rich, older resource/method model), HTTP APIs (newer, lower-latency, lower-cost, simpler routing), and WebSocket APIs (stateful, bidirectional connections for real-time use cases). HTTP APIs are the preferred choice for most new REST workloads due to lower latency and cost."
+    },
+    {
+      "id": 35,
+      "q": "What is a usage plan and API key in AWS API Gateway?",
+      "a": "A usage plan defines a rate limit (requests per second) and quota (requests per day/week/month) that applies to one or more API stages. API keys are alphanumeric tokens assigned to callers and associated with a usage plan, giving you per-client throttling and metering without custom code."
+    },
+    {
+      "id": 36,
+      "q": "How does Kong's plugin architecture work?",
+      "a": "Kong runs on top of NGINX and exposes a plugin system where each plugin is a Lua (or Go) script that hooks into the request/response lifecycle at defined phases (access, header_filter, body_filter, log). Plugins like rate-limiting, JWT, and CORS ship with Kong and can be applied globally or per-route via the admin API."
+    },
+    {
+      "id": 37,
+      "q": "What is Traefik and what makes it different from NGINX as a gateway?",
+      "a": "Traefik is a cloud-native reverse proxy and gateway that auto-discovers routing configuration from Docker labels, Kubernetes Ingress/CRDs, Consul, etc., removing the need to manually update config files. NGINX is powerful and highly performant but requires explicit static config or scripting to integrate with dynamic service discovery."
+    },
+    {
+      "id": 38,
+      "q": "Explain what an Ingress Controller is in Kubernetes and how it relates to an API Gateway.",
+      "a": "A Kubernetes Ingress Controller implements the Ingress API resource, which defines HTTP routing rules for traffic entering the cluster. Many API gateways (Kong, Traefik, NGINX Ingress) serve as Ingress controllers, meaning they read Ingress resources and configure routing dynamically. Gateway API (the newer successor to Ingress) offers richer gateway and routing semantics."
+    },
+    {
+      "id": 39,
+      "q": "What is the Kubernetes Gateway API and how does it differ from Ingress?",
+      "a": "The Gateway API is a newer Kubernetes standard that replaces Ingress with a richer, role-oriented model: GatewayClass, Gateway, HTTPRoute, and TCPRoute resources split concerns between infrastructure owners and application developers. It natively expresses traffic splitting, header-based routing, and protocol diversity that Ingress annotations hacked around."
+    },
+    {
+      "id": 40,
+      "q": "How should a gateway handle a downstream service timeout, and what response should the client receive?",
+      "a": "The gateway should enforce its own upstream timeout that is shorter than the client's connection timeout. When the upstream exceeds the deadline the gateway cancels the request, returns HTTP 504 Gateway Timeout to the client, and logs the event with latency data. The timeout value should be tuned per route based on each service's SLO."
+    },
+    {
+      "id": 41,
+      "q": "What is request hedging and when is it appropriate to use at the gateway?",
+      "a": "Request hedging sends a duplicate request to a second upstream instance after a short delay (e.g., at the p95 latency mark) and uses whichever response arrives first, canceling the other. It trades increased upstream load for reduced tail latency, appropriate for read-only, idempotent requests to latency-sensitive endpoints where occasional stragglers are costly."
+    },
+    {
+      "id": 42,
+      "q": "How does a gateway implement retry logic, and what safeguards are essential?",
+      "a": "The gateway retries failed upstream requests (5xx errors or timeouts) a configured number of times with exponential backoff and jitter. Safeguards are critical: retries must only apply to idempotent methods (GET, PUT, DELETE, not POST), the total retry budget must be bounded to prevent amplifying load during an outage, and retries should be disabled when circuit breakers are open."
+    },
+    {
+      "id": 43,
+      "q": "What is payload size limiting and why does it belong at the gateway?",
+      "a": "The gateway rejects requests whose body exceeds a configured size limit (e.g., 10 MB) with HTTP 413 Payload Too Large before the request reaches any service. This prevents memory exhaustion attacks and unbounded processing in services, and it's most efficient to enforce it at the edge rather than letting large payloads traverse the network."
+    },
+    {
+      "id": 44,
+      "q": "How do you handle secret/credential rotation for API keys without downtime?",
+      "a": "Support a grace period where both the old and new key are valid simultaneously. The gateway validates keys against a store (Redis or a secrets manager like HashiCorp Vault) that accepts multiple valid values per client. Clients rotate to the new key, after which the old key is revoked. The dual-validity window prevents forced downtime during rotation."
+    },
+    {
+      "id": 45,
+      "q": "What is OAuth 2.0 token introspection and when would a gateway use it instead of local JWT verification?",
+      "a": "Token introspection is a call to the authorization server's `/introspect` endpoint to check whether a token is currently valid and active. You use it when tokens can be revoked before expiry (e.g., user logout, compromised credential) and you need real-time validity, accepting the latency cost. Local JWT verification is faster but can't detect early revocation."
+    },
+    {
+      "id": 46,
+      "q": "What is the difference between a gateway's rate limit and a quota?",
+      "a": "A rate limit caps the instantaneous request rate (e.g., 100 requests per second), protecting against bursts and DDoS patterns. A quota caps total consumption over a longer window (e.g., 10,000 requests per day), useful for billing tiers and preventing sustained overuse. Both can coexist on the same API key."
+    },
+    {
+      "id": 47,
+      "q": "How would you roll out a breaking API change using the gateway?",
+      "a": "Deploy the new service version handling `/api/v2` routes while keeping the old version on `/api/v1`. Use the gateway to route traffic by version prefix. Inject `Deprecation` and `Sunset` headers on v1 responses to notify clients. Monitor v1 traffic volume over time; once it drops to zero, decommission v1 and remove the route."
+    },
+    {
+      "id": 48,
+      "q": "What is a shadow (mirror) deployment and how does a gateway enable it?",
+      "a": "In a shadow deployment the gateway forwards a copy of live production traffic to a new service version asynchronously without affecting the real response to the client. The new version processes requests and logs behavior, allowing engineers to validate correctness and performance against real traffic before routing any real users to it."
+    },
+    {
+      "id": 49,
+      "q": "Describe how you would implement A/B testing at the gateway.",
+      "a": "Configure weighted routing to split a percentage of traffic (e.g., 10%) to variant B and the remainder to variant A. Assign a stable experiment identifier (via cookie or sticky header) to each user so they consistently see the same variant. Log variant assignment alongside business events so the experiment can be analyzed in a data warehouse."
+    },
+    {
+      "id": 50,
+      "q": "What is the importance of idempotency keys and how can a gateway use them?",
+      "a": "An idempotency key (typically `Idempotency-Key: <uuid>` header) ensures that retrying a non-idempotent operation (like a payment POST) produces the same result rather than a duplicate side effect. The gateway can cache the first response keyed by the idempotency value and return it directly on duplicate requests, protecting upstream services from double-processing."
+    },
+    {
+      "id": 51,
+      "q": "How does a gateway assist with GDPR or data privacy compliance?",
+      "a": "The gateway can strip or mask PII (Personally Identifiable Information) fields from request logs (e.g., replace credit card numbers with tokens before writing access logs), enforce geographic routing to keep EU data within EU regions, and block requests missing required consent headers. Centralizing this avoids per-service compliance implementation."
+    },
+    {
+      "id": 52,
+      "q": "What are the risks of doing too much logic in a gateway, and how do you mitigate them?",
+      "a": "An overloaded gateway becomes a bottleneck, a deployment choke-point, and a source of bugs that affect every service at once. Mitigate by keeping the gateway focused on infrastructure-level cross-cutting concerns and pushing business logic into services. Use feature flags and staged rollouts for gateway changes, and ensure the gateway itself has thorough integration tests."
+    },
+    {
+      "id": 53,
+      "q": "How do you design a gateway for high availability across multiple availability zones?",
+      "a": "Deploy gateway instances in each availability zone (AZ) behind a regional load balancer that health-checks and removes unhealthy instances. Store shared state (rate-limit counters, circuit-breaker state) in a multi-AZ Redis cluster. Ensure routing rules are distributed via a control plane that replicates config to all AZs, so no single AZ failure takes down the entry point."
+    },
+    {
+      "id": 54,
+      "q": "What is the role of a gateway in a zero-trust network architecture?",
+      "a": "In zero-trust, no caller is trusted by default — identity must be verified on every request. The gateway enforces this at the north-south boundary: every incoming request must carry a valid verifiable credential (JWT, mTLS certificate). Combined with a service mesh enforcing mTLS east-west, the gateway ensures no unverified traffic enters or traverses the system."
+    },
+    {
+      "id": 55,
+      "q": "Explain how distributed tracing propagation works across a gateway and multiple services.",
+      "a": "The gateway generates or extracts a trace ID from incoming request headers (W3C `traceparent` or Zipkin `X-B3-TraceId`) and injects it into all upstream calls. Each service propagates the same trace ID when calling further services. A tracing backend (Jaeger, Zipkin, AWS X-Ray) collects spans from each service and assembles them into a single end-to-end trace for latency analysis."
+    },
+    {
+      "id": 56,
+      "q": "What is the difference between p50, p95, and p99 latency, and which matters most for gateway SLOs?",
+      "a": "p50 is the median, p95 means 95% of requests complete within that time, p99 covers 99%. For gateway SLOs, p99 matters most because it reflects the experience of the slowest 1% — often your most complex requests or most loaded periods — and these determine whether clients experience timeouts. Optimizing only p50 can hide severe tail-latency problems."
+    },
+    {
+      "id": 57,
+      "q": "How would a Staff Engineer decide between path-based and header-based API versioning?",
+      "a": "Path-based versioning (`/v2/`) is more visible, easier to test in browsers/curl, and simpler to route at the gateway without header inspection. Header-based versioning (`Accept` or custom headers) keeps URLs clean and follows REST content-negotiation conventions, but adds gateway complexity and is harder to test and cache. For external/public APIs, path-based is generally preferred for developer experience; header-based is reasonable for internal or strongly typed APIs."
+    },
+    {
+      "id": 58,
+      "q": "What metrics would you put in a gateway runbook and why?",
+      "a": "Request rate (baseline and anomaly detection), error rate broken down by 4xx vs 5xx (client errors vs service errors), p99 upstream latency per route (to detect degraded services), rate-limit rejection rate (to detect abuse or misconfiguration), and circuit-breaker open events (to detect downstream outages). These metrics cover the core reliability signals and isolate problems to specific routes or upstream services."
+    }
+  ]
+}

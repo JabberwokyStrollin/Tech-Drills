@@ -1,0 +1,309 @@
+{
+  "topic_id": "cloud-security",
+  "topic_label": "Cloud Security",
+  "topic_color": "#1A6CF6",
+  "tags": ["security", "cloud", "infrastructure", "devops", "distributed-systems", "containers"],
+  "overview_md": "# Cloud Security\n\n## What Is Cloud Security?\n\n**Cloud security** is the set of policies, technologies, controls, and practices designed to protect data, applications, and infrastructure hosted in cloud environments. Unlike traditional on-premises security, cloud security operates under a **shared responsibility model**: the **CSP** (Cloud Service Provider) secures the underlying infrastructure, while the customer is responsible for what they deploy on top of it. Understanding where provider responsibility ends and yours begins is the foundation of every cloud security decision.\n\nThe three dominant CSPs — **AWS** (Amazon Web Services), **GCP** (Google Cloud Platform), and **Azure** (Microsoft Azure) — each offer similar security primitives but with different naming and configuration surfaces.\n\n---\n\n## The Shared Responsibility Model\n\nThe shared responsibility model divides security ownership into two layers:\n\n| Layer | Owned By |\n|---|---|\n| Physical data centers, hypervisor, global network fabric | CSP |\n| Guest OS, container runtime, application code, data, IAM config, network rules | Customer |\n\nThe exact boundary shifts by service model:\n\n- **IaaS** (Infrastructure as a Service): Customer manages OS upward. Examples: EC2, GCP Compute Engine, Azure VMs.\n- **PaaS** (Platform as a Service): Provider manages OS and runtime; customer manages application and data. Examples: AWS Elastic Beanstalk, Azure App Service.\n- **SaaS** (Software as a Service): Provider manages almost everything; customer manages user access and data governance. Examples: Gmail, Salesforce.\n\nA common mistake is assuming the CSP handles more than it does. Misconfigurations at the customer layer — exposed S3 buckets, over-permissive IAM roles — are the leading cause of cloud breaches.\n\n---\n\n## Identity and Access Management (IAM)\n\n**IAM** (Identity and Access Management) controls who can do what to which resources. It is the single most important security control in cloud environments.\n\n### Core IAM Concepts\n\n- **Principal**: An entity that can make requests — a human user, a service account, or a role.\n- **Policy**: A document that grants or denies permissions to a principal. In AWS, policies are JSON documents. In GCP, they are IAM bindings. In Azure, they are **RBAC** (Role-Based Access Control) role assignments.\n- **Role**: A collection of permissions that can be assigned to a principal. Roles should be scoped as narrowly as possible.\n- **Service Account / Managed Identity**: A non-human identity used by applications or workloads to authenticate to cloud APIs without embedding credentials in code.\n\n### Principle of Least Privilege\n\n**Least privilege** means granting only the exact permissions required to perform a task — nothing more. This limits blast radius when a credential is compromised.\n\n```json\n// AWS IAM policy — least-privilege S3 read for a specific bucket\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\"],\n      \"Resource\": \"arn:aws:s3:::my-bucket/*\"\n    }\n  ]\n}\n```\n\nContrast with a wildcard policy that grants `s3:*` on `*` — this is a common misconfiguration.\n\n### IAM Pitfalls\n\n- **Wildcard actions or resources**: `\"Action\": \"*\"` or `\"Resource\": \"*\"` violates least privilege.\n- **Stale access**: Users or service accounts that retain permissions after a project ends.\n- **Unused credentials**: Long-lived access keys that have never been rotated.\n- **Cross-account trust**: Overly broad trust policies in role assumption can allow privilege escalation across account boundaries.\n\n---\n\n## Network Security in the Cloud\n\n### Virtual Private Cloud (VPC)\n\nA **VPC** (Virtual Private Cloud) is a logically isolated network partition within a CSP's infrastructure. You control the IP address range (**CIDR** — Classless Inter-Domain Routing block), subnets, route tables, and gateways.\n\n- **Public subnet**: Has a route to an **IGW** (Internet Gateway). Resources here are reachable from the internet.\n- **Private subnet**: No route to an IGW. Resources here require a **NAT Gateway** (Network Address Translation Gateway) or **VPN** (Virtual Private Network) to reach the internet outbound.\n- **Subnet segmentation**: Separate workloads by tier — web, application, database — into distinct subnets with different access rules.\n\n### Security Groups and Network ACLs\n\n- **Security Group** (AWS/Azure): A stateful, instance-level firewall. Return traffic is automatically allowed. Rules are additive — deny is implicit.\n- **NACL** (Network Access Control List): A stateless, subnet-level firewall. Inbound and outbound rules must each be explicitly defined. Evaluated in rule number order.\n- **Firewall Rules** (GCP): Similar to security groups, applied at the network level.\n\n```bash\n# Audit for security groups with unrestricted inbound SSH (port 22 open to 0.0.0.0/0)\n# AWS CLI example\naws ec2 describe-security-groups \\\n  --query \"SecurityGroups[?IpPermissions[?FromPort==\\`22\\` && IpRanges[?CidrIp=='0.0.0.0/0']]].GroupId\"\n```\n\n### VPC Flow Logs\n\n**VPC Flow Logs** capture metadata about accepted and rejected traffic flows at the network interface level. They do not capture payload contents, but they are essential for threat detection and forensic investigation.\n\n### Private Endpoints and VPC Peering\n\n- **Private Endpoint** (AWS: VPC Endpoint, Azure: Private Link): Routes traffic to a cloud service over the private network fabric instead of the public internet.\n- **VPC Peering**: A private network connection between two VPCs. Traffic does not traverse the public internet. Peering is not transitive — if VPC A peers with B and B peers with C, A cannot reach C.\n- **Transit Gateway** (AWS) / **Cloud Interconnect** (GCP): Hub-and-spoke architectures for connecting many VPCs without managing pairwise peering at scale.\n\n---\n\n## Data Security\n\n### Encryption at Rest\n\n**Encryption at rest** means data is encrypted when stored on disk, object storage, or a database. Cloud providers offer managed encryption by default on most services, but the key management strategy is critical.\n\n- **SSE** (Server-Side Encryption): The CSP encrypts and decrypts data transparently.\n  - **SSE-S3 / SSE-GCS**: Provider manages keys.\n  - **SSE-KMS**: Keys managed by **KMS** (Key Management Service), giving the customer audit logs and key rotation control.\n  - **SSE-C** (Customer-Provided Keys): Customer supplies key material per request. Provider never stores the key.\n- **Client-Side Encryption**: Data is encrypted before it is sent to the cloud. The provider only ever sees ciphertext.\n\n### Encryption in Transit\n\n**Encryption in transit** protects data as it moves across networks. All cloud-native API calls should use **TLS** (Transport Layer Security). Enforcing TLS minimum versions (1.2+) and strong cipher suites is a baseline hardening requirement.\n\n### Key Management\n\n**KMS** (Key Management Service) — AWS KMS, GCP Cloud KMS, Azure Key Vault — provides centralized lifecycle management for cryptographic keys. Core practices:\n\n- Enable **automatic key rotation** (annually at minimum).\n- Use **key policies** and **grants** to control who can use a key for encrypt/decrypt operations.\n- Never embed plaintext secrets or keys in source code or environment variables. Use **Secrets Manager** (AWS), **Secret Manager** (GCP), or **Azure Key Vault** for runtime secret injection.\n- Use **envelope encryption**: a data encryption key (DEK) encrypts the payload; the DEK itself is encrypted by a key encryption key (KEK) stored in KMS.\n\n```\nPlaintext Data\n     |\n     v\n  Encrypt with DEK  --> Ciphertext Data\n     |\n     v\n  Encrypt DEK with KEK (KMS) --> Encrypted DEK\n\nStore: Ciphertext Data + Encrypted DEK\n```\n\n### Data Classification and DLP\n\n**Data classification** assigns sensitivity tiers (public, internal, confidential, restricted) to guide where data can live and who can access it. **DLP** (Data Loss Prevention) tools scan data stores and traffic for sensitive patterns like **PII** (Personally Identifiable Information), credit card numbers (**PAN** — Primary Account Number), and credentials.\n\n---\n\n## Identity Federation and Authentication\n\n**Identity Federation** allows an external **IdP** (Identity Provider) — such as Okta, Azure AD, or an enterprise SAML provider — to authenticate users, who then assume cloud roles without having native cloud user accounts.\n\n- **SAML** (Security Assertion Markup Language): XML-based federation, common for enterprise SSO.\n- **OIDC** (OpenID Connect): JSON/JWT-based federation, common for workload identity (GitHub Actions, Kubernetes service accounts).\n- **MFA** (Multi-Factor Authentication): Requiring a second factor (TOTP app, hardware key) alongside a password is mandatory for privileged access.\n\n### Workload Identity\n\nWhen a workload (Lambda, Cloud Run, EKS pod) needs to call cloud APIs, it should use a **workload identity** — a short-lived credential bound to the execution environment — rather than a static access key.\n\n```yaml\n# Kubernetes pod using AWS IRSA (IAM Roles for Service Accounts)\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: my-app\n  annotations:\n    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/my-app-role\n```\n\n---\n\n## Container and Kubernetes Security\n\n### Container Image Security\n\n- **Base image hygiene**: Use minimal base images (distroless, alpine). Remove unnecessary packages.\n- **Image scanning**: Scan images for known **CVEs** (Common Vulnerabilities and Exposures) before pushing to a registry. Tools: Trivy, Snyk, AWS ECR scanning, GCP Artifact Registry scanning.\n- **Image signing**: Use **Cosign** or **Notary** to cryptographically sign images. Enforce admission policies to reject unsigned images.\n- **Non-root user**: Run containers as a non-root user whenever possible.\n\n```dockerfile\n# Security-hardened Dockerfile snippet\nFROM gcr.io/distroless/java17-debian11\nUSER nonroot:nonroot\nCOPY --chown=nonroot:nonroot app.jar /app.jar\nENTRYPOINT [\"java\", \"-jar\", \"/app.jar\"]\n```\n\n### Kubernetes Security Controls\n\n- **RBAC** in Kubernetes: Controls which API operations a pod's service account or a human user can perform against the Kubernetes API server.\n- **Network Policies**: Kubernetes-native L4 firewall rules that restrict pod-to-pod traffic. By default, all pods can communicate; network policies must be explicitly applied to restrict this.\n- **Pod Security Standards** (**PSS**): Kubernetes-built-in policy framework defining three levels — Privileged, Baseline, Restricted. Restricted disallows privilege escalation, host namespaces, and requires non-root.\n- **Secrets Management**: Kubernetes Secrets are base64-encoded, not encrypted, by default. Enable **encryption at rest** for etcd, or use an external secrets operator (External Secrets Operator, Vault Agent Injector) to inject secrets from KMS-backed stores.\n- **Admission Controllers**: Webhook-based gatekeepers that validate or mutate resource manifests before creation. **OPA Gatekeeper** and **Kyverno** enforce organizational policies (e.g., require resource limits, forbid latest tags).\n\n---\n\n## Cloud Security Posture Management (CSPM)\n\n**CSPM** (Cloud Security Posture Management) tools continuously audit cloud configurations against security benchmarks and compliance frameworks, surfacing misconfigurations before attackers can exploit them.\n\nExamples: AWS Security Hub, GCP Security Command Center, Azure Defender for Cloud, Prisma Cloud, Wiz.\n\nCSPM checks commonly flag:\n- Public S3 buckets or GCS buckets with `allUsers` access\n- Security groups with open 0.0.0.0/0 inbound rules on sensitive ports\n- MFA not enabled for root/admin accounts\n- Logging and monitoring disabled\n- Unencrypted storage volumes\n\n---\n\n## Logging, Monitoring, and Threat Detection\n\n### Cloud-Native Audit Logs\n\n- **AWS CloudTrail**: Records every API call made to AWS services — who called what, from which IP, at what time. Essential for forensics and compliance.\n- **GCP Cloud Audit Logs**: Admin Activity, Data Access, and System Event logs across GCP services.\n- **Azure Monitor Activity Log**: Records subscription-level events and resource changes.\n\nAll audit logs should be shipped to an immutable, centralized **SIEM** (Security Information and Event Management) system that the workload accounts cannot modify or delete.\n\n### Key Metrics and Alerts\n\nCritical signals to alert on:\n- Root account or global admin login\n- IAM policy changes\n- Security group rule changes\n- Failed authentication spikes\n- Unusual data egress volume\n- New access key creation\n\n### Threat Detection Services\n\n- **Amazon GuardDuty**: ML-based threat detection analyzing CloudTrail, VPC Flow Logs, and DNS logs for malicious patterns (crypto mining, credential exfiltration, unusual API calls).\n- **GCP Security Command Center Threat Detection**: Similar signals for GCP.\n- **Microsoft Defender for Cloud**: Unified threat protection across Azure workloads.\n- **CWPP** (Cloud Workload Protection Platform): Runtime protection for VMs, containers, and serverless — detects anomalous process execution, file integrity changes.\n\n---\n\n## Infrastructure as Code (IaC) Security\n\n**IaC** (Infrastructure as Code) tools like Terraform, CloudFormation, and Pulumi define cloud resources declaratively. Security must be embedded in the IaC pipeline.\n\n- **Static analysis / linting**: Tools like **tfsec**, **Checkov**, and **Terrascan** scan IaC files for misconfigurations before deployment.\n- **Policy as code**: Tools like **OPA** (Open Policy Agent) enforce organizational policies on IaC plans in CI/CD.\n- **Drift detection**: Compare live cloud state against IaC state to detect out-of-band manual changes that may introduce security gaps.\n- **Least-privilege IAM in IaC**: Avoid generating wildcard policies or admin roles in IaC modules.\n\n```hcl\n# Terraform: S3 bucket with block public access enforced\nresource \"aws_s3_bucket_public_access_block\" \"example\" {\n  bucket                  = aws_s3_bucket.example.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls      = true\n  restrict_public_buckets = true\n}\n```\n\n---\n\n## Compliance and Governance Frameworks\n\nCloud security programs are typically scoped to one or more compliance frameworks:\n\n- **SOC 2** (System and Organization Controls 2): Audits trust service criteria — security, availability, confidentiality. Common requirement for B2B SaaS.\n- **PCI DSS** (Payment Card Industry Data Security Standard): Governs cardholder data environments.\n- **HIPAA** (Health Insurance Portability and Accountability Act): Governs protected health information (PHI) in the US.\n- **ISO 27001**: International standard for information security management systems.\n- **FedRAMP** (Federal Risk and Authorization Management Program): US government cloud security authorization program.\n- **CIS Benchmarks** (Center for Internet Security): Prescriptive hardening guidelines for cloud accounts, VMs, containers.\n- **NIST CSF** (National Institute of Standards and Technology Cybersecurity Framework): Identify, Protect, Detect, Respond, Recover.\n\nCloud providers offer compliance-specific services: AWS Artifact (compliance reports), GCP Assured Workloads, Azure Compliance Manager.\n\n---\n\n## Zero Trust Architecture\n\n**Zero Trust** is a security model based on the principle of never trust, always verify. It assumes that no network location — inside or outside the perimeter — is inherently trustworthy. Every request must be authenticated, authorized, and continuously validated.\n\nCore tenets:\n1. Verify explicitly: authenticate and authorize every request using all available signals (identity, device health, location, behavior).\n2. Least-privilege access: limit access scope and duration.\n3. Assume breach: design for containment and minimize lateral movement.\n\nCloud enablers: **BeyondCorp** (Google's implementation), **Azure AD Conditional Access**, **AWS Verified Access**, **mTLS** (mutual TLS) service meshes (Istio, Linkerd).\n\n---\n\n## Secrets Management\n\n**Secrets** — passwords, API keys, database credentials, TLS certificates — must never be hardcoded in source code, container images, or environment variables passed in plaintext.\n\n- **AWS Secrets Manager**: Stores and auto-rotates secrets. Applications fetch secrets at runtime via SDK.\n- **HashiCorp Vault**: Open-source secrets management with dynamic secret generation (short-lived DB credentials, AWS STS tokens).\n- **GCP Secret Manager** and **Azure Key Vault**: Similar managed offerings.\n\nDynamic secrets (issued on-demand with a short TTL) are preferable to static long-lived credentials because compromise windows are minimized.\n\n---\n\n## Incident Response in the Cloud\n\n**Incident response** in cloud environments requires cloud-specific tooling and procedures:\n\n1. **Detection**: GuardDuty / Defender / SIEM alert fires.\n2. **Containment**: Isolate affected resources — detach IAM policies, quarantine EC2 instances into an isolation security group, revoke compromised credentials immediately.\n3. **Preservation**: Snapshot EBS volumes, export CloudTrail logs to an isolated forensics account before the attacker can tamper.\n4. **Eradication**: Remove malicious resources, rotate all affected credentials, patch the exploited vulnerability.\n5. **Recovery**: Redeploy from known-good IaC state.\n6. **Post-mortem**: Document timeline, root cause, and control improvements.\n\n**Break-glass accounts**: Pre-provisioned emergency admin accounts with strict logging, sealed under MFA, used only during major incidents when normal access mechanisms fail.\n\n---\n\n## Denial of Service and Edge Protection\n\n- **DDoS** (Distributed Denial of Service): Volumetric attacks targeting bandwidth or application-layer attacks targeting specific endpoints.\n- **AWS Shield** (Standard / Advanced): Managed DDoS protection. Advanced provides dedicated response team and cost protection.\n- **AWS WAF** (Web Application Firewall) / **GCP Cloud Armor** / **Azure WAF**: Filter malicious HTTP/S traffic — block **OWASP Top 10** attacks (SQL injection, XSS, etc.) at the edge.\n- **CDN** (Content Delivery Network): Caching and absorbing traffic at edge PoPs reduces origin exposure. AWS CloudFront, GCP Cloud CDN, Azure CDN.\n\n---\n\n## Supply Chain Security\n\n**Software supply chain security** addresses risks introduced through third-party dependencies, build pipelines, and container base images.\n\n- **SBOM** (Software Bill of Materials): A machine-readable inventory of all components in a software artifact. Tools: Syft, AWS Inspector SBOM export.\n- **Dependency scanning**: Identify packages with known CVEs before they reach production. Integrate into CI — GitHub Dependabot, Snyk, OWASP Dependency-Check.\n- **CI/CD pipeline hardening**: Protect build systems with strict IAM, short-lived OIDC tokens instead of static keys, and artifact signing.\n- **SLSA** (Supply-chain Levels for Software Artifacts): A framework of provenance and integrity requirements for build pipelines, from Level 0 (no guarantees) to Level 4 (hermetic, fully auditable builds).\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is the shared responsibility model in cloud security, and why does its boundary shift depending on service type?",
+      "a": "The shared responsibility model divides security duties between the CSP and the customer. The CSP secures the physical infrastructure and hypervisor; the customer secures everything above. The boundary moves higher up the stack as you move from IaaS to PaaS to SaaS, because the provider manages more layers — meaning the customer has less surface area to configure but less visibility into what the provider controls."
+    },
+    {
+      "id": 2,
+      "q": "In the shared responsibility model, who is responsible for securing an S3 bucket's access policy?",
+      "a": "The customer is responsible. The CSP ensures the S3 service itself is available and the underlying hardware is secure, but bucket policies, ACLs, and public access block settings are customer-managed configurations. The majority of S3 data exposure incidents trace back to misconfigured bucket policies, not CSP failures."
+    },
+    {
+      "id": 3,
+      "q": "What is IAM, and what are its four core building blocks?",
+      "a": "IAM (Identity and Access Management) is the system that controls who can perform which actions on which cloud resources. The four building blocks are: principals (entities that make requests), policies (permission documents), roles (collections of permissions assigned to principals), and service accounts / managed identities (non-human identities used by workloads)."
+    },
+    {
+      "id": 4,
+      "q": "What does the principle of least privilege mean in practice for IAM policies?",
+      "a": "Least privilege means granting only the exact permissions needed to complete a specific task — no wildcards on actions or resources, no extra services included just in case. In practice it means writing policies scoped to specific resource ARNs or paths and auditing policies regularly to remove permissions that are no longer exercised."
+    },
+    {
+      "id": 5,
+      "q": "What is the risk of using wildcard actions like 'Action: *' in an IAM policy?",
+      "a": "A wildcard action grants the principal every operation the policy allows, including destructive ones like deleting buckets, terminating instances, or modifying IAM itself. If that credential is compromised or that principal is used as a stepping stone in a privilege escalation chain, the attacker gains near-unlimited access within the policy's resource scope."
+    },
+    {
+      "id": 6,
+      "q": "What is a service account (or managed identity), and why is it preferred over embedding access keys in application code?",
+      "a": "A service account is a non-human identity bound to a workload that automatically receives short-lived credentials from the cloud provider's metadata service. Embedding access keys in code risks credential exposure through source control, logs, or environment variable leaks. Managed identities avoid the problem entirely because no static credential exists to steal."
+    },
+    {
+      "id": 7,
+      "q": "What is a VPC, and what security isolation does it provide?",
+      "a": "A VPC (Virtual Private Cloud) is a logically isolated network partition within a CSP, where you control the IP address space, subnets, route tables, and gateways. It ensures that your resources are not reachable from other customers' networks by default, and gives you the controls needed to define exactly which traffic can enter or leave."
+    },
+    {
+      "id": 8,
+      "q": "What is the difference between a public subnet and a private subnet in a VPC?",
+      "a": "A public subnet has a route to an Internet Gateway, making resources directly reachable from the internet (typically only load balancers or bastion hosts should live here). A private subnet has no IGW route; resources communicate outbound through a NAT Gateway and are never directly reachable from the internet, which is the correct placement for application servers and databases."
+    },
+    {
+      "id": 9,
+      "q": "How do AWS Security Groups differ from Network ACLs in behavior and scope?",
+      "a": "Security Groups are stateful and operate at the instance/ENI level — return traffic is automatically allowed without an explicit outbound rule. NACLs (Network Access Control Lists) are stateless and operate at the subnet level — both inbound and outbound rules must be explicitly defined, and they are evaluated in numeric rule order. Security Groups are the primary tool; NACLs add a coarse second layer."
+    },
+    {
+      "id": 10,
+      "q": "What do VPC Flow Logs capture, and what are their limitations for security investigations?",
+      "a": "VPC Flow Logs capture connection metadata — source/destination IP and port, protocol, bytes, packets, and accept/reject status. They do not capture packet payload contents, so you can detect anomalous connection patterns and rejected traffic but cannot perform deep packet inspection. They are essential for network forensics and baseline anomaly detection."
+    },
+    {
+      "id": 11,
+      "q": "What is a VPC Private Endpoint, and why is it preferable to routing traffic over the public internet to reach S3?",
+      "a": "A VPC Private Endpoint (AWS: VPC Endpoint, Azure: Private Link) routes traffic to a cloud service entirely within the provider's private backbone, bypassing the public internet. This eliminates exposure to internet-facing threats, removes the need for NAT Gateways for that traffic, reduces egress costs, and simplifies firewall rules to block all public S3 traffic from the VPC."
+    },
+    {
+      "id": 12,
+      "q": "Why is VPC peering not transitive, and what is the architectural implication for large multi-VPC environments?",
+      "a": "VPC peering establishes a direct one-to-one connection; traffic cannot flow through a peer to reach a third VPC. In environments with many VPCs, managing pairwise peering becomes combinatorially expensive. Transit Gateway (AWS) or Cloud Interconnect (GCP) provides a hub-and-spoke model where all VPCs connect to a central transit hub, simplifying routing and policy management."
+    },
+    {
+      "id": 13,
+      "q": "What is encryption at rest, and what is the difference between SSE-S3, SSE-KMS, and SSE-C?",
+      "a": "Encryption at rest means data is encrypted when written to storage. SSE-S3 uses provider-managed keys with no customer control or audit trail. SSE-KMS uses customer-created keys in AWS KMS, providing rotation control and CloudTrail-logged key usage. SSE-C uses key material supplied by the customer per request — the provider never stores the key, giving maximum control but requiring the customer to manage the key lifecycle."
+    },
+    {
+      "id": 14,
+      "q": "What is envelope encryption, and why is it used in cloud KMS implementations?",
+      "a": "Envelope encryption encrypts each piece of data with a unique DEK (Data Encryption Key), then encrypts the DEK itself with a KEK (Key Encryption Key) stored in KMS. Only the encrypted DEK and ciphertext are stored together. This pattern means the KMS key never directly touches large data volumes, performance is maintained by using fast symmetric DEKs, and rotating the KEK only requires re-encrypting DEKs rather than re-encrypting all data."
+    },
+    {
+      "id": 15,
+      "q": "What is the risk of storing secrets in environment variables or source code, and what is the recommended alternative?",
+      "a": "Secrets in source code are permanently exposed in version history even if later deleted, and visible to anyone with repo access. Environment variables can be leaked through error messages, logs, or process inspection. The recommended alternative is a dedicated secrets manager (AWS Secrets Manager, HashiCorp Vault) that injects secrets at runtime, supports automatic rotation, and provides access audit logs."
+    },
+    {
+      "id": 16,
+      "q": "What is automatic key rotation in KMS, and what does it and does not protect against?",
+      "a": "Automatic key rotation generates new cryptographic key material on a schedule (typically annually) while retaining old versions for decrypting previously encrypted data. It limits the exposure window if key material is compromised without customer knowledge. However, it does not protect against an active attacker who has already obtained the ability to use the key for encrypt/decrypt operations — that requires revoking the key policy."
+    },
+    {
+      "id": 17,
+      "q": "What are dynamic secrets in HashiCorp Vault, and how do they reduce credential risk compared to static secrets?",
+      "a": "Dynamic secrets are generated on demand for a specific requester and have a short TTL (Time To Live), after which they are automatically revoked. Because each caller gets unique credentials that expire quickly, a stolen dynamic credential is useful for only a narrow window. Static secrets, by contrast, remain valid indefinitely until manually rotated, maximizing the attacker's exploitation window."
+    },
+    {
+      "id": 18,
+      "q": "What is identity federation, and why is it preferable to creating native cloud IAM user accounts for employees?",
+      "a": "Identity federation allows an external IdP (e.g., Okta, Azure AD) to authenticate users, who then assume cloud roles via SAML or OIDC. This means user lifecycle (onboarding, offboarding, MFA enforcement) is managed in a single authoritative directory rather than duplicated across cloud accounts. Terminated employees lose cloud access automatically when their IdP account is deprovisioned, eliminating a major stale-access risk."
+    },
+    {
+      "id": 19,
+      "q": "What is OIDC workload federation, and how does it eliminate static CI/CD service account keys?",
+      "a": "OIDC (OpenID Connect) workload federation allows a CI/CD system (e.g., GitHub Actions) to exchange a short-lived OIDC JWT issued by its own IdP for a cloud access token, without any pre-shared static key. The cloud provider validates the token against the OIDC issuer's public keys. This means there are no long-lived credentials to rotate, leak, or revoke; the trust is established entirely through identity assertions."
+    },
+    {
+      "id": 20,
+      "q": "What is MFA, and for which cloud accounts is it non-negotiable?",
+      "a": "MFA (Multi-Factor Authentication) requires a second proof of identity beyond a password — typically a TOTP (Time-based One-Time Password) app or hardware security key. It is non-negotiable for root and global admin accounts, all accounts with IAM write permissions, and any human account with access to production environments. Compromising a password alone is insufficient if MFA is in place."
+    },
+    {
+      "id": 21,
+      "q": "What security risks are specific to container images, and how should they be mitigated in a cloud environment?",
+      "a": "Container images can embed OS packages with known CVEs, hardcoded secrets, unnecessary binaries that aid lateral movement, and root-level processes. Mitigations include using minimal base images (distroless, alpine), scanning images with tools like Trivy or Snyk in CI before push, signing images with Cosign and enforcing signature checks at admission, and specifying a non-root USER in the Dockerfile."
+    },
+    {
+      "id": 22,
+      "q": "What are Kubernetes Network Policies, and what is the default behavior without them?",
+      "a": "Kubernetes Network Policies are L4 ingress/egress rules that restrict pod-to-pod traffic based on labels, namespaces, and ports. Without any Network Policies, all pods in a cluster can communicate with all other pods by default — an attacker who compromises one pod can reach any other workload. Policies must be explicitly applied, and a baseline 'deny-all' default with selective allow rules is a strong starting posture."
+    },
+    {
+      "id": 23,
+      "q": "What are Kubernetes Pod Security Standards, and what does the 'Restricted' level enforce?",
+      "a": "Pod Security Standards (PSS) are built-in Kubernetes policies with three levels: Privileged (no restrictions), Baseline (minimal protections), and Restricted (hardened). The Restricted level disallows privilege escalation, requires non-root user and group, forbids running as root, disallows host namespace sharing (hostPID, hostNetwork), and requires seccomp profiles. It is the recommended level for all production workloads."
+    },
+    {
+      "id": 24,
+      "q": "Why are Kubernetes Secrets not truly secret by default, and what is the remediation?",
+      "a": "Kubernetes Secrets are stored in etcd as base64-encoded values — not encrypted. Anyone with etcd access or cluster admin privileges can decode them trivially. The remediation is to enable encryption-at-rest for etcd using a KMS provider integration, or to use an external secrets operator (External Secrets Operator, Vault Agent Injector) to pull secrets from a KMS-backed store at pod startup instead of storing them in etcd at all."
+    },
+    {
+      "id": 25,
+      "q": "What is an OPA Gatekeeper or Kyverno admission controller, and what policy enforcement can it provide?",
+      "a": "Admission controllers are Kubernetes webhooks that intercept resource creation/update requests before they are persisted. OPA Gatekeeper and Kyverno allow defining custom policies — such as requiring resource limits on all containers, forbidding the 'latest' image tag, or mandating specific security context settings. Violations are rejected at admission time, preventing misconfigured workloads from ever reaching the cluster."
+    },
+    {
+      "id": 26,
+      "q": "What is CSPM, and what categories of misconfiguration does it typically detect?",
+      "a": "CSPM (Cloud Security Posture Management) continuously audits cloud resource configurations against security benchmarks and flags deviations. It typically detects publicly exposed storage buckets, overly permissive IAM policies, security groups open to 0.0.0.0/0 on sensitive ports, disabled audit logging, unencrypted volumes, and missing MFA enforcement. Tools include AWS Security Hub, Wiz, and Prisma Cloud."
+    },
+    {
+      "id": 27,
+      "q": "What is AWS CloudTrail, and what critical events should always trigger alerts?",
+      "a": "CloudTrail records every API call made to AWS — the caller identity, source IP, timestamp, parameters, and response. Critical events to alert on include root account logins, IAM policy changes, security group modifications, new IAM user or access key creation, CloudTrail itself being disabled or log file validation turned off, and large data export operations from sensitive buckets."
+    },
+    {
+      "id": 28,
+      "q": "What is a SIEM, and why must cloud audit logs be shipped to one that the cloud account cannot modify?",
+      "a": "A SIEM (Security Information and Event Management) system aggregates, normalizes, correlates, and alerts on log data from multiple sources. Audit logs stored only within the same cloud account they describe are tamper-able by an attacker who has achieved account-level access. Shipping logs to an immutable, separate security account or external SIEM ensures that even a full account compromise does not destroy the forensic record."
+    },
+    {
+      "id": 29,
+      "q": "What is Amazon GuardDuty, and what data sources does it analyze?",
+      "a": "GuardDuty is AWS's managed threat detection service that uses ML models and threat intelligence feeds to identify malicious or anomalous activity. It analyzes CloudTrail management and data events, VPC Flow Logs, DNS query logs, and (with add-ons) EKS audit logs and S3 data events. It surfaces findings like credential exfiltration attempts, cryptocurrency mining, port scanning from EC2 instances, and unusual API call patterns."
+    },
+    {
+      "id": 30,
+      "q": "What is IaC security scanning, and at what stage of the pipeline should it occur?",
+      "a": "IaC (Infrastructure as Code) security scanning uses tools like Checkov, tfsec, or Terrascan to parse Terraform, CloudFormation, or Kubernetes manifests and flag misconfigurations before deployment. It should run as a blocking CI/CD check on every pull request, preventing misconfigured resources from ever being provisioned. Catching a public S3 bucket in code review is far cheaper than remediating it after a data exposure."
+    },
+    {
+      "id": 31,
+      "q": "What is IaC drift, and why is it a security concern?",
+      "a": "IaC drift occurs when the actual live state of cloud resources diverges from what the IaC code defines — typically because someone made a manual console change. Drift is a security concern because emergency manual changes often introduce permissive rules that are never cleaned up, and the change may not be reviewed or tracked by any process. Drift detection tools compare live state against IaC definitions and alert when they diverge."
+    },
+    {
+      "id": 32,
+      "q": "What is SOC 2, and what does it require of cloud-based systems?",
+      "a": "SOC 2 (System and Organization Controls 2) is an auditing standard for service organizations that evaluates controls across trust service criteria: security (mandatory), availability, processing integrity, confidentiality, and privacy. For cloud systems it typically requires demonstrable access controls, encryption of data at rest and in transit, audit logging, incident response procedures, and vulnerability management. It results in a Type I (point-in-time) or Type II (ongoing, usually 6-12 months) attestation report."
+    },
+    {
+      "id": 33,
+      "q": "What is PCI DSS, and what does it require regarding the cardholder data environment?",
+      "a": "PCI DSS (Payment Card Industry Data Security Standard) governs systems that store, process, or transmit cardholder data (PANs, CVVs). Key requirements include segmenting the cardholder data environment from other systems, encrypting PANs in storage and transit, maintaining strict access controls, running vulnerability scans quarterly, and prohibiting the storage of CVV codes post-authorization. Cloud environments must meet these requirements even though the CSP handles underlying hardware."
+    },
+    {
+      "id": 34,
+      "q": "What is Zero Trust architecture, and how does it differ from perimeter-based network security?",
+      "a": "Zero Trust operates on 'never trust, always verify' — every request must be authenticated, authorized, and validated regardless of network origin, including requests from inside the corporate network. Perimeter-based security trusted anything inside the firewall, so a single compromised internal host granted broad lateral movement. Zero Trust enforces continuous verification, least-privilege access, and assumes breach by default, limiting blast radius if any component is compromised."
+    },
+    {
+      "id": 35,
+      "q": "What is mTLS, and how does it enforce Zero Trust between microservices?",
+      "a": "mTLS (mutual TLS) requires both the client and server to present and validate certificates, establishing bidirectional authentication. Unlike standard TLS where only the server is authenticated, mTLS proves the identity of both parties before any data is exchanged. In a service mesh (Istio, Linkerd), mTLS is automatically negotiated between all pods, ensuring that even if a pod is compromised, it cannot impersonate another service without a valid certificate."
+    },
+    {
+      "id": 36,
+      "q": "What is an SBOM, and why is it becoming a regulatory and security requirement?",
+      "a": "An SBOM (Software Bill of Materials) is a machine-readable inventory of every library, component, and dependency in a software artifact, including transitive dependencies. It is a security requirement because it enables rapid identification of affected systems when a new CVE is disclosed (e.g., Log4Shell). US Executive Order 14028 on cybersecurity requires SBOMs from federal software suppliers, driving broader adoption."
+    },
+    {
+      "id": 37,
+      "q": "What is SLSA, and what distinguishes Level 3 from Level 1 in its framework?",
+      "a": "SLSA (Supply-chain Levels for Software Artifacts) is a framework that grades the integrity and provenance guarantees of software build pipelines. Level 1 requires scripted builds and provenance documents but does not require the build environment to be trustworthy. Level 3 requires that the build runs on a hosted platform that generates provenance automatically and that the build is not influenced by developer credentials — meaning the build itself is tamper-resistant and auditable."
+    },
+    {
+      "id": 38,
+      "q": "What is DLP, and how is it used in cloud environments to protect sensitive data?",
+      "a": "DLP (Data Loss Prevention) tools scan data at rest (object storage, databases), in motion (API traffic, email), and in use for sensitive patterns — PII (Personally Identifiable Information), PANs, credentials, and regulated data categories. In cloud environments, services like AWS Macie, GCP Cloud DLP, and Microsoft Purview scan storage and streaming data, alert on policy violations, and can automatically mask or quarantine sensitive content."
+    },
+    {
+      "id": 39,
+      "q": "What is AWS Macie, and what makes it useful for data security governance at scale?",
+      "a": "AWS Macie uses ML to automatically discover, classify, and protect sensitive data stored in S3. It scans bucket contents for PII, credentials, financial data, and health information patterns and generates findings with severity levels. At scale it removes the need for manual data classification audits across thousands of buckets, and integrates with Security Hub for centralized visibility."
+    },
+    {
+      "id": 40,
+      "q": "What is a WAF, and what class of attacks does it mitigate that a network firewall cannot?",
+      "a": "A WAF (Web Application Firewall) operates at L7 (HTTP/S) and can inspect request content — URLs, headers, cookies, and POST bodies — to block OWASP Top 10 attacks like SQL injection, XSS (Cross-Site Scripting), and path traversal. A network-layer firewall sees only IP and port information, so it cannot distinguish a legitimate HTTP POST from one containing a SQL injection payload on the same port 443."
+    },
+    {
+      "id": 41,
+      "q": "What is AWS Shield Advanced, and what does it provide beyond the free Standard tier?",
+      "a": "AWS Shield Standard provides automatic always-on DDoS (Distributed Denial of Service) protection for common network and transport layer attacks at no extra cost. Shield Advanced adds 24/7 access to the AWS DDoS Response Team, enhanced detection and mitigation for application-layer attacks, real-time attack visibility dashboards, and cost protection that credits scaling costs incurred during a DDoS event."
+    },
+    {
+      "id": 42,
+      "q": "During a cloud incident, what is the correct sequence for preserving forensic evidence before containment destroys it?",
+      "a": "Snapshot EBS volumes (or equivalent disk images) of affected instances immediately. Export CloudTrail logs, VPC Flow Logs, and application logs to an isolated forensics S3 bucket in a separate account with write-once (Object Lock) settings. Capture instance memory if volatile state is needed. Only then isolate the instance — quarantine security group, detach IAM policies — to prevent evidence destruction through reboots or termination."
+    },
+    {
+      "id": 43,
+      "q": "What is a break-glass account, and when should it be used?",
+      "a": "A break-glass account is a pre-provisioned emergency admin credential sealed under strict controls — hardware MFA, separate vault or HSM, dual-person authorization — intended only for use when normal access mechanisms fail during a major incident. Its use is always logged and reviewed post-incident. The account should be audited regularly to confirm it is intact and that no unauthorized access has occurred."
+    },
+    {
+      "id": 44,
+      "q": "What is the CIS Benchmark, and how does it differ from SOC 2 as a cloud security control framework?",
+      "a": "CIS (Center for Internet Security) Benchmarks are prescriptive, technically specific hardening guides for cloud accounts, VMs, containers, and services — they specify exact configuration settings. SOC 2 is an auditing framework that defines trust criteria at a higher level and leaves specific controls to the audited organization's discretion. CIS provides the 'how'; SOC 2 provides the 'what must be demonstrated' for attestation purposes."
+    },
+    {
+      "id": 45,
+      "q": "What is the NIST CSF, and how do its five functions map to a cloud security program?",
+      "a": "The NIST CSF (Cybersecurity Framework) organizes security activities into five functions: Identify (asset inventory, risk assessment), Protect (access controls, encryption, IaC policies), Detect (CloudTrail, GuardDuty, SIEM), Respond (incident response playbooks, containment procedures), and Recover (RTO/RPO targets, DR runbooks). It provides a vocabulary and maturity model for organizing a cloud security program regardless of which specific tools are chosen."
+    },
+    {
+      "id": 46,
+      "q": "What is IRSA (IAM Roles for Service Accounts) in Amazon EKS, and how does it differ from assigning an IAM role to the EC2 node?",
+      "a": "IRSA (IAM Roles for Service Accounts) binds an IAM role to a specific Kubernetes service account using OIDC federation, so only pods running with that service account receive the role's credentials via the pod's projected token. Assigning a role to the EC2 node makes those credentials available to all pods on that node — violating least privilege. IRSA provides workload-level IAM isolation within a shared node pool."
+    },
+    {
+      "id": 47,
+      "q": "What is the risk of using the 'latest' container image tag in production, and how do admission controllers address it?",
+      "a": "The 'latest' tag is mutable — the image it resolves to changes whenever a new push occurs, making deployments non-deterministic and potentially introducing unreviewed code. Admission controllers like OPA Gatekeeper or Kyverno can enforce a policy that rejects any pod spec referencing a mutable tag, requiring teams to use immutable digest references or pinned semantic version tags."
+    },
+    {
+      "id": 48,
+      "q": "What is the purpose of image signing with Cosign, and how does the enforcement pipeline work end-to-end?",
+      "a": "Cosign cryptographically signs container images and stores the signature in the same OCI (Open Container Initiative) registry as the image. The signing key is typically held in KMS. At deploy time, an admission controller (e.g., Sigstore Policy Controller) verifies the signature against the trusted public key before allowing the pod to start. This ensures that only images built by the authorized CI pipeline and signed with the trusted key can run in the cluster."
+    },
+    {
+      "id": 49,
+      "q": "What is GCP Assured Workloads, and what problem does it solve for regulated industries?",
+      "a": "GCP Assured Workloads provides environment-level controls that restrict which GCP regions, services, and personnel can process specific workloads, enabling compliance with frameworks like FedRAMP, ITAR (International Traffic in Arms Regulations), and IL4 (DoD Impact Level 4). It configures data residency constraints, access justification requirements, and key management boundaries automatically, reducing the manual effort required to demonstrate regulatory compliance."
+    },
+    {
+      "id": 50,
+      "q": "What is FedRAMP, and why does achieving authorization require both CSP-level and customer-level controls?",
+      "a": "FedRAMP (Federal Risk and Authorization Management Program) is the US government's cloud security authorization framework based on NIST SP 800-53. The CSP achieves a FedRAMP authorization for its platform, certifying the underlying infrastructure controls. Federal agencies deploying workloads on that platform must then implement their own application-level controls — IAM, encryption, audit logging, incident response — because the CSP authorization does not extend to the customer's workload configuration."
+    },
+    {
+      "id": 51,
+      "q": "How does an attacker exploit a misconfigured IMDSv1 endpoint in AWS, and how does IMDSv2 mitigate it?",
+      "a": "The IMDSv1 (Instance Metadata Service version 1) endpoint at 169.254.169.254 is accessible via a simple GET request from any process running on the instance, including a compromised application. An SSRF (Server-Side Request Forgery) vulnerability in the app can trick it into fetching the instance's IAM role credentials from the metadata endpoint. IMDSv2 requires a PUT request to first obtain a session-oriented token, which SSRF cannot replicate because it requires a specific HTTP method, breaking the attack."
+    },
+    {
+      "id": 52,
+      "q": "What is lateral movement in a cloud environment, and what controls slow it down?",
+      "a": "Lateral movement is an attacker's progression from an initial foothold to additional resources — moving from a compromised EC2 instance to other instances, cloud APIs, or data stores. Controls that impede it include least-privilege IAM (each workload can reach only what it needs), VPC Network Policies and Security Groups that block east-west traffic, no inter-service reachability by default (Zero Trust), and short-lived credentials that limit how long stolen tokens remain valid."
+    },
+    {
+      "id": 53,
+      "q": "What is a cloud access security broker (CASB), and in what scenarios is it most useful?",
+      "a": "A CASB (Cloud Access Security Broker) sits between users and cloud services to enforce security policies — visibility into SaaS usage, data loss prevention, access control, and threat protection. It is most useful for organizations that need to control which cloud services employees can use (shadow IT), enforce DLP on SaaS uploads, or gain audit visibility into multi-cloud environments that lack a unified native logging surface."
+    },
+    {
+      "id": 54,
+      "q": "What is the difference between a vulnerability and a misconfiguration in cloud security context, and why does the distinction matter operationally?",
+      "a": "A vulnerability is a flaw in software code or a protocol that requires a patch from a vendor to remediate. A misconfiguration is an incorrect setting in a cloud resource — a public bucket, an open security group — that can be remediated immediately through configuration change, with no vendor dependency. Cloud security programs must address both, but misconfigurations are frequently the more urgent and faster-to-exploit category and require CSPM tooling rather than patch management."
+    },
+    {
+      "id": 55,
+      "q": "What is a data perimeter in AWS, and how do Service Control Policies and resource-based policies enforce it?",
+      "a": "A data perimeter is a set of guardrails ensuring that only trusted identities access trusted resources from expected network locations, and that data does not leave defined boundaries. SCPs (Service Control Policies) in AWS Organizations restrict what IAM principals within accounts can do, regardless of their individual policies. Resource-based policies on S3 buckets or KMS keys can enforce that access is only allowed from within the organization's account set or specific VPC endpoints, blocking exfiltration even by a compromised authorized identity."
+    },
+    {
+      "id": 56,
+      "q": "What is the cloud security risk of long-lived access keys, and what is the detection and remediation approach?",
+      "a": "Long-lived access keys that are never rotated remain valid indefinitely if compromised — through a code repo exposure, phishing, or malware. Detection: use IAM Access Analyzer and AWS Credential Reports to surface keys older than 90 days or keys that have never been used. Remediation: enforce key rotation policies, migrate workloads to IAM roles or OIDC workload identity, and audit for keys committed to source control using tools like git-secrets or truffleHog."
+    },
+    {
+      "id": 57,
+      "q": "What is a confused deputy attack in cloud IAM, and how is it prevented?",
+      "a": "A confused deputy attack exploits a service that has broad permissions to act on behalf of another party. For example, if an AWS service assumes a role in your account based on a customer-provided ARN, an attacker could supply an ARN pointing to a role in a victim's account to gain access. Prevention requires using the `aws:SourceAccount` and `aws:SourceArn` condition keys in trust policies to restrict which specific resource or account can trigger cross-account role assumptions."
+    },
+    {
+      "id": 58,
+      "q": "How does AWS Organizations improve the security governance of multi-account environments?",
+      "a": "AWS Organizations allows centrally managing multiple accounts under a management account hierarchy. Security benefits include applying SCPs (Service Control Policies) as account-level guardrails that override individual IAM policies, centralizing CloudTrail into an organization trail that all member accounts cannot disable, enabling GuardDuty, Security Hub, and Macie at organization level with delegated admin accounts, and enforcing account-level controls like mandatory MFA and CloudTrail through automated account vending pipelines."
+    },
+    {
+      "id": 59,
+      "q": "What is supply chain poisoning in the context of cloud-hosted CI/CD pipelines, and what is the mitigation?",
+      "a": "Supply chain poisoning occurs when an attacker modifies a dependency, base image, or CI script used by the build pipeline — the malicious change propagates into every artifact built afterward. Mitigations include pinning all dependencies to exact content-addressed digests rather than mutable tags or version ranges, verifying signatures on dependencies, running builds in isolated ephemeral environments, using SLSA-compliant build platforms, and generating SBOMs to track what was in each build."
+    },
+    {
+      "id": 60,
+      "q": "How should a Staff Engineer evaluate the security trade-offs between centralized multi-tenant cloud services and workload isolation using dedicated accounts or projects?",
+      "a": "Centralized multi-tenant setups reduce operational overhead and cost but create blast-radius problems — a misconfiguration or compromise in a shared service can affect all tenants. Dedicated accounts per workload or per environment provide strong IAM, network, and audit log boundaries by default, simplify compliance scoping (e.g., isolating a PCI cardholder data environment), and limit the impact of any single compromise. The trade-off is the operational overhead of managing account vending, cross-account networking, and centralized tooling like Security Hub or GuardDuty at org level. Best practice for most regulated or high-security environments is account-per-environment with an organization-level security plane."
+    }
+  ]
+}

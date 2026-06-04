@@ -1,0 +1,315 @@
+{
+    "topic_id": "go",
+    "topic_label": "Go",
+    "topic_color": "#00ADD8",
+    "tags": [
+        "language",
+        "backend",
+        "distributed-systems",
+        "devops",
+        "infrastructure"
+    ],
+    "overview_md": "# Go (Golang)\n\n## What Is Go?\n\n**Go** (also called **Golang**) is an open-source, statically typed, compiled programming language designed at Google by Robert Griesemer, Rob Pike, and Ken Thompson, first released publicly in 2009. It was built to address pain points in large-scale software engineering: slow build times, dependency management complexity, and difficulty writing concurrent programs. Go compiles directly to native machine code, produces a single self-contained binary, and ships with a rich standard library and opinionated toolchain.\n\n## Core Language Basics\n\n### Packages and the Entry Point\n\nEvery Go file begins with a `package` declaration. The special package `main` marks an executable program; all other packages are libraries. The entry point of an executable is always the `main()` function inside `package main`.\n\n```go\npackage main\n\nimport \"fmt\"\n\nfunc main() {\n    fmt.Println(\"Hello, Go!\")\n}\n```\n\n### Variables and Types\n\nGo is **statically typed** \u2014 every variable has a type known at compile time. You can declare variables explicitly or use the short declaration operator `:=` which infers the type.\n\n```go\nvar x int = 42          // explicit\ny := 3.14               // inferred as float64\nvar name string = \"Go\"  // explicit string\n```\n\nBuilt-in types include:\n- **Booleans**: `bool`\n- **Integers**: `int`, `int8`, `int16`, `int32`, `int64`, `uint`, `uint8` ... `uint64`, `uintptr`\n- **Floats**: `float32`, `float64`\n- **Complex**: `complex64`, `complex128`\n- **String**: `string` (immutable UTF-8 byte sequences)\n- **Byte / Rune**: `byte` (alias for `uint8`), `rune` (alias for `int32`, represents a Unicode code point)\n\n### Zero Values\n\nEvery type in Go has a **zero value** \u2014 the default when a variable is declared but not initialized. `int` -> `0`, `float64` -> `0.0`, `bool` -> `false`, `string` -> `\"\"`, pointers/slices/maps/channels/functions/interfaces -> `nil`.\n\n### Constants\n\n**Constants** are declared with `const` and must be assignable at compile time. The special identifier `iota` generates incrementing integer constants within a `const` block.\n\n```go\nconst Pi = 3.14159\n\nconst (\n    Sunday = iota // 0\n    Monday        // 1\n    Tuesday       // 2\n)\n```\n\n## Composite Types\n\n### Arrays\n\nAn **array** has a fixed length encoded in its type: `[5]int` is distinct from `[6]int`. Arrays are value types \u2014 assigning one array to another copies all elements.\n\n### Slices\n\nA **slice** is the workhorse of Go collections. It is a dynamic view into an underlying array, described by a pointer, a length, and a capacity. Slices are reference types.\n\n```go\ns := []int{1, 2, 3}\ns = append(s, 4)        // may allocate a new backing array\nsub := s[1:3]           // [2, 3] \u2014 shares backing array\n```\n\n`make([]int, length, capacity)` pre-allocates a slice, avoiding repeated reallocations in hot loops.\n\n### Maps\n\nA **map** is an unordered hash table: `map[KeyType]ValueType`. Maps must be initialized with `make` or a literal before use; accessing a nil map panics on write.\n\n```go\nm := map[string]int{\"a\": 1, \"b\": 2}\nv, ok := m[\"c\"]  // ok is false if key absent \u2014 the comma-ok idiom\n```\n\n### Structs\n\nA **struct** groups named fields of arbitrary types.\n\n```go\ntype Point struct {\n    X, Y float64\n}\np := Point{X: 1.0, Y: 2.0}\n```\n\nStructs are value types. **Embedding** one struct inside another promotes the embedded type's methods and fields to the outer type.\n\n## Functions\n\nFunctions are first-class values in Go. A function can return **multiple values** \u2014 the idiomatic way to return both a result and an error.\n\n```go\nfunc divide(a, b float64) (float64, error) {\n    if b == 0 {\n        return 0, fmt.Errorf(\"division by zero\")\n    }\n    return a / b, nil\n}\n```\n\n**Named return values** allow a bare `return` statement to return the named variables, useful for short functions.\n\n**Variadic functions** accept a variable number of arguments with `...T` syntax.\n\n**Closures** capture variables from their enclosing scope by reference.\n\n### Defer\n\n`defer` schedules a function call to run when the surrounding function returns, regardless of whether it returns normally or panics. Multiple defers execute in LIFO (Last In, First Out) order. Canonical use: closing files, releasing locks.\n\n```go\nf, _ := os.Open(\"data.txt\")\ndefer f.Close()\n```\n\n### Panic and Recover\n\n`panic` stops normal execution and unwinds the stack. `recover` inside a deferred function can catch a panic and return execution to normal. This is Go's mechanism for exceptional, unrecoverable errors \u2014 not a substitute for error returns.\n\n## Methods and Interfaces\n\n### Methods\n\nA **method** is a function with a receiver argument. The receiver can be a value receiver (copy) or a pointer receiver (original).\n\n```go\ntype Circle struct { Radius float64 }\n\nfunc (c Circle) Area() float64 {\n    return math.Pi * c.Radius * c.Radius\n}\n\nfunc (c *Circle) Scale(factor float64) {\n    c.Radius *= factor  // modifies original\n}\n```\n\nUse pointer receivers when the method mutates the receiver or the struct is large.\n\n### Interfaces\n\nAn **interface** defines a set of method signatures. Types satisfy an interface **implicitly** \u2014 no `implements` keyword. This is called **structural typing**.\n\n```go\ntype Shape interface {\n    Area() float64\n}\n```\n\nThe **empty interface** `interface{}` (or `any` in Go 1.18+) is satisfied by every type.\n\n### Type Assertions and Type Switches\n\nA **type assertion** extracts the concrete value from an interface: `v, ok := i.(SomeType)`. A **type switch** dispatches on the dynamic type of an interface value.\n\n```go\nswitch v := i.(type) {\ncase int:\n    fmt.Println(\"int:\", v)\ncase string:\n    fmt.Println(\"string:\", v)\n}\n```\n\n## Error Handling\n\nGo has no exceptions. Errors are ordinary values implementing the `error` interface (`Error() string`). Functions return `(result, error)` and callers check explicitly.\n\n**Wrapping errors** with `fmt.Errorf(\"context: %w\", err)` preserves the chain. `errors.Is` checks identity; `errors.As` extracts a typed error.\n\n## Goroutines and Concurrency\n\n### Goroutines\n\nA **goroutine** is a lightweight unit of execution managed by the Go runtime. Starting one costs roughly 2-8 KB of stack. Launch with the `go` keyword.\n\n```go\ngo func() {\n    fmt.Println(\"running concurrently\")\n}()\n```\n\nThe Go **GMP scheduler** multiplexes M goroutines onto N OS (Operating System) threads using P logical processors. `GOMAXPROCS` controls parallelism, defaulting to CPU core count.\n\n### Channels\n\nA **channel** is a typed conduit for goroutine communication.\n\n```go\nch := make(chan int)       // unbuffered\nbch := make(chan int, 10)  // buffered, capacity 10\n\ngo func() { ch <- 42 }()  // send\nval := <-ch               // receive\n```\n\nAn **unbuffered channel** synchronizes sender and receiver. A **buffered channel** allows sends up to its capacity without blocking.\n\n### Select\n\n`select` waits on multiple channel operations simultaneously.\n\n```go\nselect {\ncase msg := <-ch1:\n    fmt.Println(\"ch1:\", msg)\ncase ch2 <- 99:\n    fmt.Println(\"sent to ch2\")\ndefault:\n    fmt.Println(\"no channels ready\")\n}\n```\n\n### Sync Primitives\n\n- **`sync.Mutex`** / **`sync.RWMutex`**: mutual exclusion locks\n- **`sync.WaitGroup`**: wait for goroutines to finish\n- **`sync.Once`**: execute initialization exactly once\n- **`sync.Map`**: concurrent-safe map\n- **`sync/atomic`**: lock-free atomic operations\n\n## Memory Management\n\nGo uses a **tri-color, concurrent mark-and-sweep GC** (Garbage Collector) with sub-millisecond stop-the-world pauses. **Escape analysis** at compile time determines stack vs heap allocation. `GOGC` (default 100) controls GC trigger; `GOMEMLIMIT` (Go 1.19+) caps total memory.\n\n## Generics (Go 1.18+)\n\n```go\nfunc Map[T, U any](s []T, f func(T) U) []U {\n    result := make([]U, len(s))\n    for i, v := range s {\n        result[i] = f(v)\n    }\n    return result\n}\n```\n\nType parameters appear in `[]`. `comparable` allows `==`/`!=`. The `~T` syntax includes types whose underlying type is T.\n\n## The Module System\n\n`go.mod` declares the module path, Go version, and dependencies. `go.sum` records cryptographic hashes for reproducibility. Key commands: `go get`, `go mod tidy`, `go mod vendor`.\n\n## The Toolchain\n\n| Command | Purpose |\n|---|---|\n| `go build` | Compile packages |\n| `go run` | Compile and run |\n| `go test` | Run tests and benchmarks |\n| `go fmt` | Format code |\n| `go vet` | Report suspicious constructs |\n| `go mod tidy` | Sync dependencies |\n\n## Testing\n\nTests live in `_test.go` files. Table-driven tests are idiomatic.\n\n```go\nfunc TestAdd(t *testing.T) {\n    cases := []struct{ a, b, want int }{{1, 2, 3}, {0, 0, 0}}\n    for _, tc := range cases {\n        if got := add(tc.a, tc.b); got != tc.want {\n            t.Errorf(\"add(%d,%d) = %d, want %d\", tc.a, tc.b, got, tc.want)\n        }\n    }\n}\n```\n\nFuzz testing via `func FuzzXxx(f *testing.F)` was added in Go 1.18.\n\n## Context\n\nThe `context` package provides cancellation, deadlines, and request-scoped values. Always pass `context.Context` as the first argument of I/O functions.\n\n```go\nctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)\ndefer cancel()\n```\n\n## Standard Library Highlights\n\n- **`net/http`**: HTTP client and server\n- **`encoding/json`**: JSON marshal/unmarshal\n- **`database/sql`**: SQL database interface\n- **`sync` / `sync/atomic`**: concurrency primitives\n- **`log/slog`**: structured logging (Go 1.21)\n- **`crypto/tls`**: TLS support\n- **`reflect`**: runtime reflection\n- **`unsafe`**: pointer arithmetic escape hatch\n",
+    "cards": [
+        {
+            "id": 1,
+            "q": "What distinguishes Go from languages like Java or C++ in terms of compilation and deployment?",
+            "a": "Go compiles directly to native machine code and produces a single, statically linked binary with no runtime dependency on a JVM or interpreter. This makes deployment as simple as copying one file to the target machine."
+        },
+        {
+            "id": 2,
+            "q": "What is the zero value in Go and why does it matter?",
+            "a": "Every type in Go is automatically initialized to its zero value when declared without an explicit initializer: 0 for numerics, false for bools, empty string for strings, and nil for pointers, slices, maps, channels, and interfaces. This eliminates a whole class of uninitialized-variable bugs common in C and C++."
+        },
+        {
+            "id": 3,
+            "q": "What is the difference between := and var in Go?",
+            "a": "var declares a variable with an optional explicit type and is usable at package scope or inside functions. The short declaration operator := is shorthand that infers the type from the right-hand side and is only valid inside a function body."
+        },
+        {
+            "id": 4,
+            "q": "How does Go handle multiple return values, and what is the idiomatic error pattern?",
+            "a": "Go functions can return any number of values listed in a parenthesized return type. The idiomatic pattern is to return (result, error) as the last pair; callers immediately check whether the error value is nil before using the result."
+        },
+        {
+            "id": 5,
+            "q": "What is the difference between an array and a slice in Go?",
+            "a": "An array has a fixed length that is part of its type, making [3]int and [4]int distinct types; arrays are value types and assignment copies all elements. A slice is a descriptor (pointer, length, capacity) over an underlying array, is dynamically sized, and behaves as a reference type."
+        },
+        {
+            "id": 6,
+            "q": "Explain the internal structure of a Go slice.",
+            "a": "A slice header contains three fields: a pointer to the first element of the backing array, the current length (number of accessible elements), and the capacity (total elements from that pointer to end of the backing array). Operations like append and sub-slicing create new headers that may share the same backing array."
+        },
+        {
+            "id": 7,
+            "q": "What happens when append exceeds a slice's capacity?",
+            "a": "The runtime allocates a new, larger backing array (typically doubling capacity for small slices, then growing by roughly 1.25x for larger ones), copies existing elements into it, and returns a new slice header pointing to the new array. The original slice header still points to the old array and is unaffected."
+        },
+        {
+            "id": 8,
+            "q": "What is the comma-ok idiom and where is it used?",
+            "a": "The comma-ok idiom is a two-value assignment where the second value is a boolean indicating success. It is used when reading from a map (to distinguish a missing key from a zero value), asserting an interface to a concrete type, and receiving from a channel (to detect closure)."
+        },
+        {
+            "id": 9,
+            "q": "How does Go's interface satisfaction differ from Java's?",
+            "a": "In Java, a class must explicitly declare that it implements an interface. In Go, satisfaction is implicit and structural \u2014 any type that has all the methods required by an interface automatically satisfies it, without any declaration. This decouples interface definition from implementation."
+        },
+        {
+            "id": 10,
+            "q": "What is the empty interface and when should it be used?",
+            "a": "The empty interface interface{} (aliased as any in Go 1.18+) is satisfied by every type, making it a way to hold values of unknown type. It should be used sparingly \u2014 primarily in generic utility functions or data structures like JSON unmarshaling \u2014 because it trades type safety for flexibility."
+        },
+        {
+            "id": 11,
+            "q": "What is a goroutine and how does it differ from an OS thread?",
+            "a": "A goroutine is a lightweight unit of execution managed by the Go runtime scheduler, starting with roughly 2-8 KB of stack that grows dynamically. An OS thread typically starts with 1-8 MB of fixed stack. The runtime multiplexes many goroutines onto a smaller pool of OS threads, making it practical to run hundreds of thousands concurrently."
+        },
+        {
+            "id": 12,
+            "q": "Describe the GMP scheduler model in Go.",
+            "a": "GMP stands for Goroutines, M (OS threads), and P (logical processors). Each P holds a local run queue of goroutines and is assigned to one M at a time. When an M blocks on a syscall, the runtime detaches its P so another M can keep running goroutines; idle Ps steal work from other Ps' queues."
+        },
+        {
+            "id": 13,
+            "q": "What is GOMAXPROCS and what does it control?",
+            "a": "GOMAXPROCS sets the number of logical processors (P values) available to the Go scheduler, capping how many goroutines can execute user code in parallel. It defaults to the number of available CPU cores and can be changed at runtime with runtime.GOMAXPROCS()."
+        },
+        {
+            "id": 14,
+            "q": "What is the difference between a buffered and unbuffered channel?",
+            "a": "An unbuffered channel has no queue; a send blocks until a receiver is ready, providing synchronization. A buffered channel holds up to n values without blocking; a send only blocks when the buffer is full, and a receive only blocks when the buffer is empty."
+        },
+        {
+            "id": 15,
+            "q": "How does closing a channel behave for senders and receivers?",
+            "a": "After close(ch), any further send panics. Receivers can still drain remaining buffered values; once drained, further receives return the zero value with ok == false. Ranging over a closed, drained channel terminates the loop automatically."
+        },
+        {
+            "id": 16,
+            "q": "What problem does select solve in Go concurrency?",
+            "a": "select lets a goroutine wait on multiple channel operations at once, executing whichever case is ready first \u2014 chosen randomly if multiple are ready simultaneously. Without select, waiting on more than one channel would require nested goroutines and additional synchronization."
+        },
+        {
+            "id": 17,
+            "q": "When would you use sync.Mutex instead of a channel?",
+            "a": "A mutex is appropriate when protecting shared mutable state that multiple goroutines read or write, especially when the access pattern is not naturally expressed as communication. Channels shine for passing ownership of data or coordinating work; a mutex is often simpler when you just need to guard a critical section."
+        },
+        {
+            "id": 18,
+            "q": "What does sync.WaitGroup do and how is it used correctly?",
+            "a": "A WaitGroup tracks a count of in-flight goroutines. Call wg.Add(n) before launching goroutines, call wg.Done() (typically via defer) inside each goroutine, and call wg.Wait() to block until the count reaches zero. Adding to the WaitGroup after goroutines have already decremented the count can cause a race condition."
+        },
+        {
+            "id": 19,
+            "q": "What is defer and in what order do multiple defers execute?",
+            "a": "defer registers a function call to execute when the surrounding function returns, regardless of normal return or panic. Multiple defers in the same function execute in LIFO order \u2014 the last one registered runs first."
+        },
+        {
+            "id": 20,
+            "q": "How do panic and recover work together?",
+            "a": "panic stops normal execution, runs deferred functions, and propagates up the call stack, crashing the program if uncaught. recover, called inside a deferred function, intercepts a panic in the same goroutine and returns the value passed to panic, allowing execution to continue. It has no effect outside a deferred function."
+        },
+        {
+            "id": 21,
+            "q": "What is the idiomatic way to wrap and inspect errors in Go?",
+            "a": "Use fmt.Errorf(\"context: %w\", err) to wrap an error, embedding the original via the Unwrap method. Use errors.Is(err, target) to check whether target appears anywhere in the chain, and errors.As(err, &target) to extract a specific concrete error type from the chain."
+        },
+        {
+            "id": 22,
+            "q": "What does defer f.Close() mean for error handling in write-heavy code?",
+            "a": "Closing a file via defer silently discards any error returned by Close. For write-heavy operations, the close error can indicate that buffered data was not flushed; in those cases you should capture and check the Close error explicitly rather than deferring it blindly."
+        },
+        {
+            "id": 23,
+            "q": "How does Go's garbage collector work at a high level?",
+            "a": "Go uses a concurrent tri-color mark-and-sweep collector that runs mostly in parallel with the application, marking reachable objects white to gray to black without stopping all goroutines. Stop-the-world pauses are minimized to microseconds for root scanning and write barrier setup."
+        },
+        {
+            "id": 24,
+            "q": "What is escape analysis in Go and why does it matter for performance?",
+            "a": "The compiler's escape analysis determines at compile time whether a variable's lifetime is bounded by the function frame (stack allocation, cheap) or extends beyond it (heap allocation, subject to GC). Running go build -gcflags='-m' reveals what escapes, letting engineers avoid accidental heap allocations in hot paths."
+        },
+        {
+            "id": 25,
+            "q": "What is GOGC and how does it affect GC behavior?",
+            "a": "GOGC (default 100) sets the GC target as a percentage: a value of 100 means the GC triggers when heap size doubles from the previous collection. Lower values trigger more frequent collections with lower memory but more CPU; higher values reduce GC frequency at the cost of higher memory use."
+        },
+        {
+            "id": 26,
+            "q": "What are generics in Go and what syntax do they use?",
+            "a": "Generics, introduced in Go 1.18, allow functions and types to be parameterized over types using square bracket syntax: func F[T constraint](v T). The any constraint allows any type; comparable allows == comparisons; custom constraints use interface syntax with type unions."
+        },
+        {
+            "id": 27,
+            "q": "What is the ~ operator in a generic type constraint?",
+            "a": "The tilde prefix ~T means the constraint includes not only the exact type T but also any type whose underlying type is T. For example ~int matches int as well as a user-defined type MyInt int, enabling generic functions to work with named types built on the same underlying type."
+        },
+        {
+            "id": 28,
+            "q": "What does go.mod contain and what role does go.sum play?",
+            "a": "go.mod declares the module path, minimum Go version, and required external modules with their minimum versions. go.sum records expected cryptographic hashes of each module's zip and go.mod file, ensuring subsequent downloads produce identical content and detecting tampering."
+        },
+        {
+            "id": 29,
+            "q": "What is the purpose of go mod tidy?",
+            "a": "go mod tidy adds any modules required by imports in the current module that are missing from go.mod, and removes any modules listed in go.mod that are no longer imported. It keeps dependency declarations in sync with actual source code."
+        },
+        {
+            "id": 30,
+            "q": "How does Go handle method sets for value and pointer receivers?",
+            "a": "A value of type T has a method set containing only value-receiver methods. A pointer *T has a method set containing both value-receiver and pointer-receiver methods. This means a *T can satisfy an interface requiring pointer-receiver methods, but a plain T cannot \u2014 a common source of interface compliance errors."
+        },
+        {
+            "id": 31,
+            "q": "What is embedding in Go and how does it differ from inheritance?",
+            "a": "Embedding places one type inside another struct without a field name; the embedded type's fields and methods are promoted to the outer type. Unlike inheritance, there is no polymorphism or method overriding \u2014 Go delegates the promoted call to the inner type, and you can shadow it by defining a same-name method on the outer type."
+        },
+        {
+            "id": 32,
+            "q": "How does Go's net/http package handle concurrent requests?",
+            "a": "The http.Server spawns a new goroutine for each accepted connection and calls the registered handler in that goroutine. Because goroutines are cheap, this handles thousands of concurrent connections with little overhead, and developers write straightforward synchronous-looking handler code without managing a thread pool."
+        },
+        {
+            "id": 33,
+            "q": "What is context.Context and why should it be the first argument?",
+            "a": "context.Context carries cancellation signals, deadlines, and request-scoped values across API boundaries. Passing it as the first argument means any function that does I/O or spawns goroutines can respect cancellation and deadlines from the caller, enabling clean shutdown and timeout propagation throughout a request's lifetime."
+        },
+        {
+            "id": 34,
+            "q": "What is the difference between context.WithTimeout and context.WithDeadline?",
+            "a": "context.WithDeadline takes an absolute time.Time after which the context is cancelled. context.WithTimeout takes a relative time.Duration and internally calls WithDeadline with time.Now().Add(d). Both return a cancel function that should be deferred to release resources when the operation finishes before the deadline."
+        },
+        {
+            "id": 35,
+            "q": "How do struct tags work in Go and what are they used for?",
+            "a": "Struct tags are raw string literals in backticks attached to field declarations, formatted as key:\"value\" pairs. They are invisible to the compiler but readable via reflection. The encoding/json package reads json:\"fieldname,omitempty\" tags to control marshaling; database drivers, validators, and other libraries use similar conventions."
+        },
+        {
+            "id": 36,
+            "q": "What is the difference between make and new in Go?",
+            "a": "new(T) allocates a zeroed block of memory for type T and returns a *T pointer; it works for any type. make(T, ...) is for slices, maps, and channels only \u2014 it initializes their internal data structures and returns the type itself (not a pointer), because those types are already reference types."
+        },
+        {
+            "id": 37,
+            "q": "How does range work over different collection types?",
+            "a": "range over a slice or array yields index and element value; over a map it yields key and value in non-deterministic order; over a channel it receives values until the channel is closed; over a string it yields byte index and rune, automatically decoding UTF-8. The blank identifier _ discards either yielded value."
+        },
+        {
+            "id": 38,
+            "q": "What is a type assertion and what happens if it fails?",
+            "a": "A type assertion v := i.(T) extracts the concrete value of type T from interface i and panics if the dynamic type is not T. The safe two-value form v, ok := i.(T) sets ok to false and v to the zero value without panicking, which is the preferred form when the type is not guaranteed."
+        },
+        {
+            "id": 39,
+            "q": "What is sync.Once and what problem does it solve?",
+            "a": "sync.Once ensures a function is executed exactly once, regardless of how many goroutines call Once.Do(f) concurrently. It is the idiomatic way to perform lazy, thread-safe initialization \u2014 for example, initializing a global connection pool or loading configuration exactly once at first use."
+        },
+        {
+            "id": 40,
+            "q": "What is sync.Pool and when should it be used?",
+            "a": "sync.Pool is a cache of temporary objects that can be reused across goroutines, reducing GC pressure from short-lived allocations. Objects may be evicted by the GC at any time, so pooled objects must be safe to recreate. Common uses include reusing byte buffers in high-throughput HTTP servers or encoding pipelines."
+        },
+        {
+            "id": 41,
+            "q": "How does Go's race detector work and what are its limitations?",
+            "a": "The race detector instruments every memory read and write at compile time and maintains vector-clock shadow structures at runtime to detect concurrent accesses where at least one is a write without synchronization. It reliably finds real races but carries roughly 5-20x CPU and 5-10x memory overhead, making it suitable for testing but not production."
+        },
+        {
+            "id": 42,
+            "q": "What is the iota identifier and how does it behave across const blocks?",
+            "a": "iota is a predeclared identifier representing the index (0-based) of the current constant specification within a const block. It resets to 0 at the start of each new const block. Combined with expressions like 1 << iota it enables compact definitions of bitmask constants or enumerations."
+        },
+        {
+            "id": 43,
+            "q": "What are build tags and how are they declared?",
+            "a": "Build tags are directives that tell the Go toolchain when to include a file in a build, written as //go:build <expression> at the top of the file before the package clause. Expressions can combine OS names, architecture names, custom tags, and boolean operators to conditionally compile platform-specific code."
+        },
+        {
+            "id": 44,
+            "q": "How does Go support cross-compilation?",
+            "a": "Go's toolchain includes support for all target platforms in a single installation. Setting GOOS (target OS) and GOARCH (target CPU architecture) before running go build produces a binary for the specified platform without requiring a separate cross-compiler toolchain."
+        },
+        {
+            "id": 45,
+            "q": "What does go vet check and how does it differ from the compiler?",
+            "a": "go vet runs static analysis passes that check for mistakes the compiler allows but are almost certainly bugs \u2014 Printf format string mismatches, unreachable code, mutexes passed by value, and suspicious composite literals. It catches logical errors at the source level rather than type errors."
+        },
+        {
+            "id": 46,
+            "q": "How does Go's string iteration behave with respect to Unicode?",
+            "a": "Iterating a string with range decodes one UTF-8 rune (Unicode code point) per iteration, yielding the byte offset of the rune's start and its rune value. Indexing a string directly with s[i] gives a single byte, not a rune \u2014 a distinction that matters for strings containing multi-byte characters."
+        },
+        {
+            "id": 47,
+            "q": "What is strings.Builder and why should it be used for string concatenation?",
+            "a": "strings.Builder maintains a growing byte buffer internally and implements io.Writer. Appending with WriteString or WriteByte avoids allocating a new string on every concatenation, unlike the + operator which creates a new immutable string each time, reducing allocations from O(N) to O(1) reallocations for N appends."
+        },
+        {
+            "id": 48,
+            "q": "What are functional options and why are they used in Go API design?",
+            "a": "Functional options is a pattern where a constructor accepts variadic option functions (type Option func(*Config)) that each modify a configuration struct. Callers specify only options they care about, the API is backward-compatible when new options are added, and it avoids long parameter lists or mandatory config structs."
+        },
+        {
+            "id": 49,
+            "q": "How does Go's HTTP handler interface work?",
+            "a": "The http.Handler interface requires a single method ServeHTTP(ResponseWriter, *Request). Any type implementing that method can be registered as a handler. http.HandlerFunc is a function type adapter that lets ordinary functions with the right signature satisfy http.Handler without defining a new struct type."
+        },
+        {
+            "id": 50,
+            "q": "What profiling tools does Go provide and how are CPU profiles collected?",
+            "a": "The runtime/pprof package writes CPU and memory profiles to an io.Writer; net/http/pprof registers profiling endpoints under /debug/pprof/ for live servers. go tool pprof visualizes profiles as flame graphs or call trees. CPU profiles are sampled at 100 Hz by default, capturing stack traces of active goroutines."
+        },
+        {
+            "id": 51,
+            "q": "What is the difference between log/slog and the older log package?",
+            "a": "The log package produces unstructured text output with limited configuration. log/slog (Go 1.21) provides structured, leveled logging with built-in JSON and text handlers, key-value attributes, and a replaceable Handler interface that integrates with third-party backends, producing machine-parseable logs suited for production observability."
+        },
+        {
+            "id": 52,
+            "q": "What is the reflect package and when should it be avoided?",
+            "a": "The reflect package provides runtime introspection of types and values \u2014 inspecting struct fields, calling methods, and setting values dynamically. It is used by encoding/json and ORM layers that handle arbitrary types. It should be avoided in hot paths because it is significantly slower than direct code and bypasses type safety."
+        },
+        {
+            "id": 53,
+            "q": "How does Go's testing package support fuzz testing?",
+            "a": "Fuzz testing, added in Go 1.18, uses func FuzzXxx(f *testing.F) functions. Seed corpus entries are added with f.Add(); the fuzzer then generates mutations automatically. Running go test -fuzz=FuzzXxx drives continuous fuzzing that tries to find panics or failures, saving crash inputs as regression cases in testdata/fuzz/."
+        },
+        {
+            "id": 54,
+            "q": "What is the unsafe package and what are the risks of using it?",
+            "a": "The unsafe package provides operations that bypass Go's type system: arbitrary pointer casts via unsafe.Pointer, memory layout queries, and since Go 1.17, unsafe.Slice and unsafe.SliceData. Code using unsafe is not guaranteed to be portable across Go versions or CPU architectures and can introduce memory corruption and security vulnerabilities."
+        },
+        {
+            "id": 55,
+            "q": "How would you design a worker pool in Go?",
+            "a": "A worker pool consists of a fixed number of goroutines reading from a shared jobs channel and writing results to a results channel, with a WaitGroup ensuring all workers finish before the results channel is closed. CPU-bound pools typically match GOMAXPROCS; I/O-bound pools can be significantly larger."
+        },
+        {
+            "id": 56,
+            "q": "Why should you never store a context.Context in a struct?",
+            "a": "Storing a context in a struct breaks cancellation propagation because the struct may outlive the request or be reused across multiple requests, making the stored context's deadline meaningless or stale. Context must flow through the call chain as an explicit first argument so cancellation always reflects the current operation's scope."
+        },
+        {
+            "id": 57,
+            "q": "What is the internal/ package path restriction in Go modules?",
+            "a": "Packages placed under an internal/ directory may only be imported by code rooted at the parent of that internal directory, enforced by the Go toolchain. This provides a way to share code between packages in the same module without exposing it as a public API importable by external consumers."
+        },
+        {
+            "id": 58,
+            "q": "What is the interface nil vs typed nil bug in Go?",
+            "a": "An interface value is nil only if both its type and value fields are nil. Assigning a typed nil pointer \u2014 say (*MyError)(nil) \u2014 to an interface variable leaves the interface non-nil because its type field is set. A common bug is returning a *MyError that happens to be nil as an error interface; the caller's err != nil check is then true despite no actual error."
+        },
+        {
+            "id": 59,
+            "q": "What is the purpose of go generate and how is it invoked?",
+            "a": "go generate scans Go source files for //go:generate <command> directives and runs those shell commands when you explicitly call go generate ./.... It is used for code generation tasks like running stringer, protoc, mockgen, or sqlc. It never runs automatically during go build."
+        },
+        {
+            "id": 60,
+            "q": "How do you structure a large Go project and what are the conventions around package naming?",
+            "a": "A common convention is domain-focused packages at the top level, with internal/ for unexported helpers and cmd/ for entry points. Package names should be short, lowercase, single words describing what they provide \u2014 not generic names like util or common. Each package should have a single, well-defined responsibility with a coherent public API."
+        }
+    ]
+}

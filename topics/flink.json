@@ -1,0 +1,299 @@
+{
+  "topic_id": "flink",
+  "topic_label": "Apache Flink",
+  "topic_color": "#E6522C",
+  "tags": ["data-engineering", "streaming", "distributed-systems", "backend"],
+  "overview_md": "# Apache Flink\n\n## What Is Flink?\n\n**Apache Flink** is an open-source, distributed stream-processing framework written in Java and Scala. It is designed to run stateful computations over **unbounded data streams** (infinite, continuously arriving data) and **bounded data streams** (finite datasets, i.e., batch workloads). Flink achieves low-latency, high-throughput data processing with exactly-once semantics, making it a foundation for real-time analytics, event-driven applications, and ETL (Extract-Transform-Load) pipelines.\n\nKey design goals:\n- True streaming (not micro-batch) execution\n- Fault-tolerant, stateful processing\n- Unified batch and stream API\n- High throughput with millisecond latency\n\n---\n\n## Core Abstractions\n\n### DataStream API\n\nThe **DataStream API** is Flink's primary interface for stream processing. A `DataStream<T>` represents a potentially infinite sequence of records of type `T`. Transformations on a `DataStream` are lazy — they build an execution graph that is submitted to the cluster when `env.execute()` is called.\n\n```java\nStreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();\nDataStream<String> stream = env.socketTextStream(\"localhost\", 9999);\nstream\n  .flatMap((String line, Collector<String> out) ->\n      Arrays.stream(line.split(\" \")).forEach(out::collect))\n  .keyBy(word -> word)\n  .window(TumblingProcessingTimeWindows.of(Time.seconds(5)))\n  .sum(1)\n  .print();\nenv.execute(\"Word Count\");\n```\n\n### Table API and SQL\n\nThe **Table API** provides a relational, declarative interface on top of DataStream/DataSet. **Flink SQL** lets you write standard SQL queries that are compiled down to the same runtime. Both APIs are unified — you can convert between a `Table` and a `DataStream` freely.\n\n```sql\nCREATE TABLE clicks (\n  user_id BIGINT,\n  url     STRING,\n  event_time TIMESTAMP(3),\n  WATERMARK FOR event_time AS event_time - INTERVAL '5' SECOND\n) WITH (\n  'connector' = 'kafka',\n  'topic' = 'user-clicks',\n  'properties.bootstrap.servers' = 'broker:9092',\n  'format' = 'json'\n);\n\nSELECT user_id, COUNT(*) AS click_count\nFROM clicks\nGROUP BY user_id, TUMBLE(event_time, INTERVAL '1' MINUTE);\n```\n\n### DataSet API (Legacy)\n\nThe **DataSet API** was Flink's original batch API. It is now deprecated; the Table API / SQL or the DataStream API in batch execution mode are the recommended replacements.\n\n---\n\n## Architecture\n\n### Cluster Components\n\nA Flink cluster has two types of processes:\n\n1. **JobManager (JM)** — The master process. Receives the submitted job, translates it into an execution graph, schedules tasks on TaskManagers, and coordinates checkpoints and recovery. In HA (High Availability) setups, multiple JMs use ZooKeeper or Kubernetes leader election.\n2. **TaskManager (TM)** — Worker processes. Each TM has a fixed number of **Task Slots**. A task slot is the unit of resource isolation; each slot runs one parallel task (sub-task) of the job.\n\n### Job Submission Flow\n\n1. Client compiles user code into a **JobGraph**.\n2. JobGraph is submitted to the JobManager.\n3. JobManager converts it to an **ExecutionGraph** (one vertex per parallel sub-task).\n4. Tasks are deployed to TaskManagers.\n5. Data flows through **ResultPartitions** between tasks via network or local memory.\n\n### Deployment Modes\n\n| Mode | Description |\n|---|---|\n| **Session Mode** | Long-running cluster; multiple jobs share resources. |\n| **Per-Job Mode** (deprecated in Flink 1.15+) | Dedicated cluster per job. |\n| **Application Mode** | Job's `main()` runs on the cluster; recommended for production. |\n\nFlink supports deployment on **YARN** (Yet Another Resource Negotiator), **Kubernetes**, standalone clusters, and local mode.\n\n---\n\n## Parallelism and Data Exchange\n\n**Parallelism** is the number of parallel instances (sub-tasks) for an operator. It can be set globally, per-operator, or per-environment.\n\nData exchange patterns between operators:\n- **Forward** — one-to-one; data stays in the same slot (no shuffle).\n- **Rebalance** — round-robin across all downstream sub-tasks.\n- **KeyBy / Hash** — records with the same key go to the same downstream sub-task.\n- **Broadcast** — every downstream sub-task receives every record.\n- **Rescale** — subset-to-subset round-robin.\n\n---\n\n## Time Semantics\n\nFlink distinguishes three notions of time:\n\n| Time Type | Definition |\n|---|---|\n| **Event Time** | Timestamp embedded in the event itself. Enables accurate, reproducible results even for out-of-order data. |\n| **Ingestion Time** | Time the event enters the Flink source operator. |\n| **Processing Time** | Wall-clock time at the operator when processing occurs. Lowest latency, least determinism. |\n\n### Watermarks\n\nA **Watermark** is a special record injected into the stream asserting \"all events with timestamps ≤ W have arrived.\" Flink uses watermarks to know when to close a window and produce results for event-time processing.\n\n- **WatermarkStrategy.forBoundedOutOfOrderness(Duration.ofSeconds(5))** — allows 5 seconds of lateness.\n- **Idle sources** — if a source partition becomes idle, it can stall the global watermark; Flink handles this with `withIdleness()`.\n\nLate events that arrive after the watermark has passed the window can be handled via **allowed lateness** or routed to a **side output**.\n\n---\n\n## Windows\n\n**Windows** subdivide an unbounded stream into finite buckets for aggregation.\n\n### Window Types\n\n| Type | Description |\n|---|---|\n| **Tumbling Window** | Fixed-size, non-overlapping. E.g., every 1 minute. |\n| **Sliding Window** | Fixed-size, overlapping. Defined by size + slide. |\n| **Session Window** | Gaps of inactivity define boundaries. |\n| **Global Window** | All records in one window; requires a custom trigger. |\n\n### Window Lifecycle\n\n1. A **WindowAssigner** assigns each record to one or more windows.\n2. Records accumulate in window state.\n3. A **Trigger** decides when to evaluate the window.\n4. An **Evictor** (optional) removes records before/after the function runs.\n5. A **WindowFunction** or **AggregateFunction** computes the result.\n\n```java\nstream\n  .keyBy(Event::getUserId)\n  .window(SlidingEventTimeWindows.of(Time.minutes(10), Time.minutes(1)))\n  .aggregate(new CountAggregate(), new WindowResultFunction());\n```\n\n---\n\n## State and State Backends\n\n### Managed State\n\nFlink provides **managed state** — state that is fully integrated with the checkpointing and recovery system. Two categories:\n\n- **Keyed State** — tied to a key within a `KeyedStream`. Types: `ValueState`, `ListState`, `MapState`, `ReducingState`, `AggregatingState`.\n- **Operator State** (non-keyed) — tied to an operator instance. Used for sources/sinks. Types: `ListState`, `UnionListState`, `BroadcastState`.\n\n```java\npublic class CounterFunction extends KeyedProcessFunction<Long, Event, String> {\n  private ValueState<Long> count;\n\n  @Override\n  public void open(Configuration cfg) {\n    count = getRuntimeContext().getState(new ValueStateDescriptor<>(\"count\", Long.class));\n  }\n\n  @Override\n  public void processElement(Event e, Context ctx, Collector<String> out) throws Exception {\n    Long c = count.value();\n    count.update(c == null ? 1L : c + 1);\n    out.collect(e.getUserId() + \" -> \" + count.value());\n  }\n}\n```\n\n### State Backends\n\nA **State Backend** determines where and how state is stored:\n\n| Backend | Storage | Notes |\n|---|---|---|\n| **HashMapStateBackend** | JVM heap (in-memory) | Fast; limited by heap; default for local. |\n| **EmbeddedRocksDBStateBackend** | Off-heap (RocksDB on disk) | Handles very large state; higher latency than heap. Requires native RocksDB library. |\n\nState snapshots (checkpoints / savepoints) are always written to a **durable store** (HDFS, S3, GCS, etc.) regardless of backend.\n\n---\n\n## Fault Tolerance: Checkpointing and Savepoints\n\n### Checkpoints\n\nA **Checkpoint** is a consistent, asynchronous snapshot of the entire job's state at a point in time. Flink uses the **Chandy-Lamport distributed snapshot algorithm** adapted as **ABS (Asynchronous Barrier Snapshotting)**.\n\nHow it works:\n1. The JobManager injects **checkpoint barriers** into all source streams.\n2. Barriers flow downstream with data records.\n3. Each operator snapshots its state when it has received barriers from all its input channels.\n4. Once all operators acknowledge, the checkpoint is complete.\n5. On failure, the job restarts from the last completed checkpoint.\n\n```java\nenv.enableCheckpointing(60_000); // every 60 seconds\nenv.getCheckpointConfig().setCheckpointingMode(CheckpointingMode.EXACTLY_ONCE);\nenv.getCheckpointConfig().setMinPauseBetweenCheckpoints(30_000);\nenv.getCheckpointConfig().setMaxConcurrentCheckpoints(1);\n```\n\n### Exactly-Once Semantics\n\nFlink's checkpointing combined with **transactional sinks** (two-phase commit protocol, **2PC**) provides end-to-end exactly-once guarantees. The Kafka sink and JDBC sink support 2PC.\n\n### Savepoints\n\nA **Savepoint** is a manually triggered, portable snapshot. Unlike checkpoints (managed by Flink for recovery), savepoints are user-controlled and used for:\n- Job upgrades (stop → savepoint → restart from savepoint with new code)\n- A/B testing\n- Migration between clusters\n\n---\n\n## Connectors\n\nFlink integrates with many external systems via **connectors** (sources and sinks):\n\n| Connector | Notes |\n|---|---|\n| **Apache Kafka** | Most common; supports exactly-once source + sink. |\n| **Apache Iceberg / Delta Lake / Hudi** | Lake-format sinks for batch/stream. |\n| **JDBC** | Relational databases via 2PC sink. |\n| **Elasticsearch / OpenSearch** | Upsert sink. |\n| **Amazon Kinesis** | AWS streaming source. |\n| **Apache Pulsar** | Alternative MQ. |\n| **File System / S3 / GCS / HDFS** | Bulk sinks with rolling policies. |\n\nAs of Flink 1.14+, the **unified Source / Sink API** (FLIP-27 and FLIP-143) replaced the legacy `SourceFunction` / `SinkFunction`.\n\n---\n\n## Process Functions\n\n**ProcessFunction** (and its variants: `KeyedProcessFunction`, `CoProcessFunction`, `BroadcastProcessFunction`) give low-level access to:\n- Per-record processing logic\n- Event-time and processing-time **timers**\n- Access to managed state\n- Side outputs via `OutputTag`\n\n```java\npublic class AlertFunction extends KeyedProcessFunction<Long, Transaction, Alert> {\n  @Override\n  public void processElement(Transaction tx, Context ctx, Collector<Alert> out) throws Exception {\n    // register a timer 1 hour from event time\n    ctx.timerService().registerEventTimeTimer(tx.getTimestamp() + 3_600_000L);\n  }\n\n  @Override\n  public void onTimer(long ts, OnTimerContext ctx, Collector<Alert> out) throws Exception {\n    out.collect(new Alert(ctx.getCurrentKey(), \"Suspicious inactivity\"));\n  }\n}\n```\n\n---\n\n## Flink SQL and Dynamic Tables\n\nFlink SQL models streams as **Dynamic Tables** — tables whose content changes continuously. Two modes:\n\n- **Append-only** — rows are only inserted (e.g., event log).\n- **Updating (CDC)** — rows can be inserted, updated, or deleted. Represented as a **Changelog Stream** with `+I` (insert), `-U` (before-update), `+U` (after-update), `-D` (delete) row kinds.\n\nCDC (Change Data Capture) sources (Debezium, Canal) feed updating tables. Sinks that accept updates must support upsert or retract mode.\n\n### Catalogs\n\nA **Catalog** provides metadata (databases, tables, views, functions). Built-in catalogs: `GenericInMemoryCatalog`, `HiveCatalog`. Allows persistent table definitions and cross-job metadata sharing.\n\n---\n\n## Flink CEP (Complex Event Processing)\n\n**CEP** (Complex Event Processing) is a library on top of DataStream that lets you define **event patterns** and detect them in a stream.\n\n```java\nPattern<Event, ?> pattern = Pattern.<Event>begin(\"start\")\n    .where(e -> e.getType().equals(\"login\"))\n    .next(\"middle\")\n    .where(e -> e.getType().equals(\"purchase\"))\n    .within(Time.minutes(10));\n\nPatternStream<Event> patternStream = CEP.pattern(keyedStream, pattern);\npatternStream.select(map -> new Alert(map.get(\"start\").get(0)));\n```\n\n---\n\n## Metrics, Monitoring, and Observability\n\nFlink exposes metrics via:\n- **REST API** (JobManager web UI at port 8081)\n- **JMX** (Java Management Extensions)\n- **Prometheus** reporter\n- **Datadog**, **Graphite**, **InfluxDB** reporters\n\nKey metrics to monitor:\n- `records-in-per-second` / `records-out-per-second`\n- `currentInputWatermark` (lag indicator)\n- `lastCheckpointDuration` / `lastCheckpointSize`\n- `numLateRecordsDropped`\n- `backpressureTimeMsPerSecond` — fraction of time the operator is backpressured\n\n**Backpressure** propagates upstream automatically in Flink's credit-based flow control. The web UI shows a backpressure ratio for each operator.\n\n---\n\n## Flink on Kubernetes\n\n### Native Kubernetes Integration\n\nFlink 1.10+ supports **Native Kubernetes** deployment, where Flink talks directly to the Kubernetes API server to allocate TaskManager pods dynamically.\n\n```bash\nflink run-application \\\n  --target kubernetes-application \\\n  -Dkubernetes.cluster-id=my-flink-job \\\n  -Dkubernetes.container.image=my-flink:1.18 \\\n  local:///opt/flink/usrlib/my-job.jar\n```\n\n### Flink Kubernetes Operator\n\nThe **Flink Kubernetes Operator** (graduated in 2022) manages Flink deployments as Kubernetes **Custom Resources** (`FlinkDeployment`, `FlinkSessionJob`). It handles rolling upgrades, savepoint management, and autoscaling.\n\n---\n\n## Reactive Scaling and Autoscaling\n\n- **Reactive Mode** (Flink 1.13+) — the job automatically uses all available TaskManager slots. Scaling is done by adding/removing TM pods; Flink rescales from the latest checkpoint.\n- **Flink Autoscaler** (part of the Kubernetes Operator) — observes pipeline metrics, recommends and applies parallelism changes per-operator. Reduces over-provisioning.\n\n---\n\n## Watermark Strategies and Late Data Handling\n\n```java\nWatermarkStrategy\n    .<Event>forBoundedOutOfOrderness(Duration.ofSeconds(10))\n    .withTimestampAssigner((e, ts) -> e.getEventTime())\n    .withIdleness(Duration.ofMinutes(1));\n```\n\nFor late records beyond the allowed lateness:\n```java\nOutputTag<Event> lateTag = new OutputTag<>(\"late\"){};   \nSingleOutputStreamOperator<Result> mainStream = stream\n    .keyBy(Event::getId)\n    .window(TumblingEventTimeWindows.of(Time.minutes(1)))\n    .allowedLateness(Time.seconds(30))\n    .sideOutputLateData(lateTag)\n    .process(new MyWindowFunction());\nDataStream<Event> lateStream = mainStream.getSideOutput(lateTag);\n```\n\n---\n\n## Async I/O\n\n**Async I/O** allows enriching a stream with data from an external source (database lookup, REST call) without blocking the operator thread. Uses Java's `AsyncFunction` with a non-blocking client (e.g., async JDBC, Vert.x).\n\n```java\nAsyncDataStream.unorderedWait(\n    stream,\n    new AsyncDatabaseRequest(),\n    1000, TimeUnit.MILLISECONDS,\n    100  // max concurrent requests\n);\n```\n\nOrdered vs. unordered wait:\n- **Ordered** — preserves event order; may add latency.\n- **Unordered** — lower latency; results emitted as soon as they are ready.\n\n---\n\n## Broadcast State Pattern\n\n**Broadcast State** is used when a control/configuration stream needs to be shared with all parallel instances of an operator. The control stream is broadcast; the data stream is connected to it.\n\n```java\nBroadcastStream<Rule> ruleStream = rulesSource.broadcast(ruleStateDescriptor);\nstream.connect(ruleStream).process(new RuleEvaluator());\n```\n\nCommon use cases: dynamic rules, ML model updates pushed to all operator instances.\n\n---\n\n## Flink vs. Spark Streaming\n\n| Dimension | Flink | Spark Structured Streaming |\n|---|---|---|\n| Execution model | True streaming (record-at-a-time) | Micro-batch (default) / continuous (experimental) |\n| Latency | Milliseconds | Seconds (micro-batch) |\n| State management | First-class, built-in | Limited (mapGroupsWithState) |\n| Exactly-once | Native, end-to-end | Supported via checkpointing |\n| Batch unification | Full (same runtime) | Strong (same DataFrame API) |\n| Ecosystem maturity | Strong for streaming | Broader batch/ML ecosystem |\n\n---\n\n## Tuning and Best Practices\n\n- **Set explicit parallelism** per operator rather than relying on global defaults.\n- **Size TaskManager heap and off-heap** carefully: managed memory (RocksDB, sort/hash joins) is controlled by `taskmanager.memory.managed.fraction`.\n- **Increase network buffers** for high-throughput jobs: `taskmanager.network.memory.fraction`.\n- **Use incremental checkpoints** with RocksDB to reduce checkpoint size and duration.\n- **Monitor backpressure** before tuning parallelism; the bottleneck is the backpressured operator.\n- **Avoid object reuse pitfalls**: Flink can reuse mutable objects; do not store references beyond the current call.\n- **Avoid unbounded state growth**: set TTL (Time-To-Live) on state with `StateTtlConfig`.\n\n```java\nStateTtlConfig ttlConfig = StateTtlConfig\n    .newBuilder(Time.hours(24))\n    .setUpdateType(StateTtlConfig.UpdateType.OnCreateAndWrite)\n    .setStateVisibility(StateTtlConfig.StateVisibility.NeverReturnExpired)\n    .build();\nValueStateDescriptor<MyState> descriptor = new ValueStateDescriptor<>(\"my-state\", MyState.class);\ndescriptor.enableTimeToLive(ttlConfig);\n```\n\n---\n\n## Versioning and Ecosystem\n\n- **Flink 1.14** — unified Source API (FLIP-27) stable; batch execution on DataStream.\n- **Flink 1.15** — Per-Job mode deprecated; Kubernetes Operator 1.0 released.\n- **Flink 1.16** — SQL Gateway GA; Python API (PyFlink) improvements.\n- **Flink 1.17 / 1.18** — Adaptive Scheduler improvements; State changelog backend GA.\n- **Flink 2.0 (2024)** — Removal of legacy DataSet API; further unification.\n\n**PyFlink** provides Python bindings for Table API and DataStream API, enabling Python UDFs (User-Defined Functions) and UDAFs (User-Defined Aggregate Functions).\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is Apache Flink and what distinguishes it from batch-only processing frameworks?",
+      "a": "Apache Flink is an open-source distributed framework for stateful computations over both unbounded (streaming) and bounded (batch) data. Unlike batch-only systems, Flink processes records one at a time as they arrive, enabling millisecond latency rather than waiting to accumulate a full dataset before computing."
+    },
+    {
+      "id": 2,
+      "q": "What is the difference between unbounded and bounded streams in Flink?",
+      "a": "An unbounded stream has no defined end — data arrives continuously (e.g., sensor readings, clickstreams). A bounded stream has a known start and end, equivalent to a traditional batch dataset. Flink handles both with the same runtime, though windowing is necessary to produce results from unbounded streams."
+    },
+    {
+      "id": 3,
+      "q": "What are the two main process types in a Flink cluster and what does each do?",
+      "a": "The JobManager is the master: it accepts job submissions, builds the execution graph, schedules tasks, and coordinates checkpointing. TaskManagers are workers that host task slots, execute the actual operator logic, and exchange data with each other over the network."
+    },
+    {
+      "id": 4,
+      "q": "What is a Task Slot in a Flink TaskManager?",
+      "a": "A task slot is the basic unit of resource isolation within a TaskManager. Each slot can run one parallel sub-task of a job. The number of slots in a TaskManager determines how many parallel tasks that worker can host concurrently."
+    },
+    {
+      "id": 5,
+      "q": "What are the three deployment modes in Flink and when would you choose Application Mode?",
+      "a": "Session Mode runs a long-lived shared cluster; Per-Job Mode (deprecated) starts a dedicated cluster per job; Application Mode runs the job's main() on the cluster itself, avoiding the client bottleneck. Application Mode is preferred in production because it isolates classloading and reduces client-side resource usage."
+    },
+    {
+      "id": 6,
+      "q": "What is the DataStream API and how do you trigger execution of a pipeline?",
+      "a": "The DataStream API is Flink's primary streaming interface, representing a potentially infinite sequence of typed records. Transformations are lazy — they construct a logical execution graph. The pipeline only runs when env.execute() is called, which submits the graph to the cluster."
+    },
+    {
+      "id": 7,
+      "q": "How does Flink SQL relate to the DataStream API?",
+      "a": "Flink SQL is a declarative interface compiled down to the same underlying runtime as the DataStream API. You can mix the two freely by converting between a Table and a DataStream, enabling SQL for relational logic and DataStream for low-level control within the same job."
+    },
+    {
+      "id": 8,
+      "q": "What are the three time semantics Flink supports?",
+      "a": "Event Time uses the timestamp embedded in the event itself, enabling reproducible, order-correct results. Ingestion Time marks when the event first enters Flink. Processing Time uses the wall clock of the executing machine — lowest latency but non-deterministic across replays."
+    },
+    {
+      "id": 9,
+      "q": "What is a Watermark in Flink and why is it necessary?",
+      "a": "A Watermark is a special record inserted into the stream asserting that all events with timestamps at or before its value have arrived. Flink uses watermarks to determine when to close an event-time window and emit results, handling the reality that events can arrive out of order."
+    },
+    {
+      "id": 10,
+      "q": "What is the WatermarkStrategy.forBoundedOutOfOrderness strategy and what does its parameter mean?",
+      "a": "This strategy generates watermarks that lag the maximum observed event timestamp by a fixed duration. The duration parameter is the maximum expected lateness — events arriving up to that amount after their timestamp are still included in their windows; anything later is considered truly late."
+    },
+    {
+      "id": 11,
+      "q": "What happens to late events that arrive after the watermark has passed their window?",
+      "a": "They are treated as late data. With allowedLateness set, the window remains open for additional late firings within that budget. After the allowed lateness expires, late records can be routed to a side output via sideOutputLateData; otherwise they are dropped."
+    },
+    {
+      "id": 12,
+      "q": "What is an idle source partition and how does it affect watermarks?",
+      "a": "When a source partition stops emitting events, it stops advancing its local watermark. Because the global watermark is the minimum across all partitions, one idle partition can stall the entire job's event-time progress. Calling withIdleness() on WatermarkStrategy marks a partition idle after a timeout so it no longer blocks the global watermark."
+    },
+    {
+      "id": 13,
+      "q": "Describe the four main window types in Flink.",
+      "a": "Tumbling windows are fixed-size and non-overlapping (e.g., every minute). Sliding windows overlap — defined by a size and a slide interval. Session windows group events separated by gaps of inactivity rather than a fixed time boundary. Global windows collect all records into one window and require a custom trigger to fire."
+    },
+    {
+      "id": 14,
+      "q": "What is the role of a WindowAssigner, Trigger, and Evictor?",
+      "a": "A WindowAssigner decides which window(s) each incoming record belongs to. A Trigger determines when the window's contents should be evaluated (e.g., on watermark, on count, on timer). An Evictor, applied optionally before or after the window function, removes records from the window state."
+    },
+    {
+      "id": 15,
+      "q": "What is the difference between a WindowFunction and an AggregateFunction?",
+      "a": "A WindowFunction receives all records in the window at once as an Iterable, which is flexible but memory-intensive for large windows. An AggregateFunction incrementally accumulates state record-by-record, keeping only an accumulator in memory and producing a final result when the window fires — much more efficient for large windows."
+    },
+    {
+      "id": 16,
+      "q": "What is Keyed State and how does it differ from Operator State?",
+      "a": "Keyed State is partitioned by key within a KeyedStream; each key has its own independent state cell. Operator State is tied to an operator instance regardless of key, used primarily in sources and sinks. Keyed State is the more common pattern for per-entity aggregations and enrichments."
+    },
+    {
+      "id": 17,
+      "q": "What state primitives does Flink provide for Keyed State?",
+      "a": "Flink provides ValueState (single value), ListState (list of elements), MapState (key-value map), ReducingState (incrementally reduced single value), and AggregatingState (incrementally aggregated value with an input type different from the output). All are accessed via the RuntimeContext in open()."
+    },
+    {
+      "id": 18,
+      "q": "Compare the HashMapStateBackend and EmbeddedRocksDBStateBackend.",
+      "a": "HashMapStateBackend stores state on the JVM heap — very fast reads/writes but limited by heap size and adds GC pressure. EmbeddedRocksDBStateBackend stores state off-heap in a local RocksDB instance, supporting arbitrarily large state at the cost of serialization overhead and higher read/write latency."
+    },
+    {
+      "id": 19,
+      "q": "What is the Chandy-Lamport algorithm and how does Flink adapt it for checkpointing?",
+      "a": "The Chandy-Lamport algorithm takes a consistent distributed snapshot by injecting markers into communication channels and having each process snapshot its state upon receiving a marker. Flink implements this as Asynchronous Barrier Snapshotting (ABS): the JobManager injects checkpoint barriers into source streams, operators snapshot state upon receiving barriers from all inputs, and acknowledgements flow back to the JM."
+    },
+    {
+      "id": 20,
+      "q": "What is a checkpoint barrier and how does it enable consistent snapshots without pausing execution?",
+      "a": "A barrier is a special record injected into the data stream by the JobManager at the source. Operators buffer records that arrive after a barrier from one input while waiting for barriers from all other inputs (barrier alignment), then snapshot state and forward the barrier. This happens asynchronously while processing continues, keeping latency low."
+    },
+    {
+      "id": 21,
+      "q": "What is the difference between EXACTLY_ONCE and AT_LEAST_ONCE checkpointing modes?",
+      "a": "In EXACTLY_ONCE mode, Flink performs barrier alignment — an operator waits for barriers from all upstream channels before snapshotting, ensuring no duplicates across a failure. In AT_LEAST_ONCE, operators snapshot without waiting for all barriers, which is faster but can result in reprocessed records after recovery."
+    },
+    {
+      "id": 22,
+      "q": "How does Flink achieve end-to-end exactly-once semantics with external sinks?",
+      "a": "Flink uses a two-phase commit (2PC) protocol. In the pre-commit phase, the sink writes data to a pending transaction. On checkpoint completion, the JobManager notifies the sink to commit. On failure before commit, the transaction is aborted. The Kafka sink and JDBC sink implement this natively."
+    },
+    {
+      "id": 23,
+      "q": "What is a Savepoint and how does it differ from a Checkpoint?",
+      "a": "Both capture a consistent snapshot of job state, but checkpoints are managed by Flink for automatic failure recovery and may be deleted once superseded. Savepoints are manually triggered by the operator, are always retained, and are designed for operational use cases like job upgrades, code changes, and cluster migrations."
+    },
+    {
+      "id": 24,
+      "q": "What are the steps to upgrade a running Flink job to a new version?",
+      "a": "Trigger a savepoint on the running job, stop the job (--drain for proper watermark finalization), deploy the new job version pointing to the savepoint path (--fromSavepoint), and start it. Flink maps state back to operators by operator UID, which must be stable across versions."
+    },
+    {
+      "id": 25,
+      "q": "Why is it important to assign stable UIDs to operators in a Flink job?",
+      "a": "When restoring from a savepoint, Flink matches saved state to operators using their UIDs. Without explicit UIDs, Flink auto-generates them based on job topology position, which can change if operators are added or removed. Explicit UIDs (uid(\"my-operator\")) ensure correct state mapping after job changes."
+    },
+    {
+      "id": 26,
+      "q": "What is the KeyedProcessFunction and what capabilities does it provide beyond windowing?",
+      "a": "KeyedProcessFunction gives low-level access per keyed record: the ability to read and write keyed state, register event-time and processing-time timers, and emit records to side outputs. Unlike window functions, it gives full control over when state is read/written and when timers fire — useful for custom session logic or pattern detection."
+    },
+    {
+      "id": 27,
+      "q": "How do timers work in Flink's ProcessFunction?",
+      "a": "Timers are registered via ctx.timerService().registerEventTimeTimer(ts) or registerProcessingTimeTimer(ts). When the watermark advances past the event-time timer (or wall clock for processing-time), Flink calls onTimer() with the timer timestamp. Timers are keyed — each key has its own timer namespace."
+    },
+    {
+      "id": 28,
+      "q": "What is a side output in Flink and when would you use one?",
+      "a": "A side output is a secondary stream emitted from a ProcessFunction (or window function) via an OutputTag. It lets a single operator produce multiple output streams of different types. Common uses: routing late data, emitting error records, splitting a stream by category without a filter per branch."
+    },
+    {
+      "id": 29,
+      "q": "Explain the Broadcast State pattern and a practical use case.",
+      "a": "Broadcast State allows one stream (typically low-volume control data) to be replicated to all parallel instances of an operator, where it is connected with a high-volume data stream. A practical use case: broadcasting updated fraud rules from a rules engine to all transaction-processing operator instances so every instance applies the latest rules without redeployment."
+    },
+    {
+      "id": 30,
+      "q": "What is Async I/O in Flink and why is it preferable to synchronous lookups?",
+      "a": "Async I/O lets an operator issue non-blocking requests to an external system (e.g., a database) and continue processing other records while waiting for responses, multiplexing many concurrent requests. Synchronous lookups block the operator thread per record, severely limiting throughput when external latency is non-trivial (tens of milliseconds)."
+    },
+    {
+      "id": 31,
+      "q": "What is the difference between ordered and unordered wait modes in Async I/O?",
+      "a": "Ordered wait emits results in the same order as the input records, which preserves sequence but adds latency because a slow response blocks all subsequent outputs. Unordered wait emits each result as soon as its response arrives, reducing latency at the cost of output order."
+    },
+    {
+      "id": 32,
+      "q": "What are Dynamic Tables in Flink SQL and what is a Changelog Stream?",
+      "a": "A Dynamic Table is a continuously changing relational table that models a streaming dataset. Its changes are encoded as a Changelog Stream with row-change kinds: +I (insert), -U (before update), +U (after update), -D (delete). Sinks that consume updating tables must support upsert or retract mode."
+    },
+    {
+      "id": 33,
+      "q": "What is CDC and how does it integrate with Flink?",
+      "a": "CDC (Change Data Capture) captures row-level changes from a database's transaction log and emits them as a stream. Tools like Debezium or Canal produce CDC events that Flink consumes as updating Dynamic Tables, enabling real-time materialized views, cache invalidation, or event-driven processing without polling the database."
+    },
+    {
+      "id": 34,
+      "q": "What is a Flink Catalog and why does it matter for production SQL jobs?",
+      "a": "A Catalog stores metadata — table definitions, schemas, views, and functions — outside of individual job code. Using a persistent catalog (e.g., HiveCatalog) means table definitions survive job restarts and can be shared across jobs, enabling schema governance, reuse, and decoupling table definitions from application logic."
+    },
+    {
+      "id": 35,
+      "q": "How does Flink CEP work and what does the within() clause do?",
+      "a": "Flink CEP (Complex Event Processing) detects patterns of events across a stream. You define a Pattern with a sequence of conditions; CEP matches event sequences that satisfy all conditions in order. The within() clause sets a time bound — the entire pattern must complete within that window, preventing unbounded state accumulation for partial matches."
+    },
+    {
+      "id": 36,
+      "q": "What data exchange patterns exist between Flink operators and when does a network shuffle occur?",
+      "a": "Forward sends data within the same task slot with no network cost. KeyBy hashes by key, causing a network shuffle to route matching keys to the same downstream sub-task. Rebalance round-robins across all downstream sub-tasks. Broadcast sends to all. Network shuffles incur serialization and I/O cost; minimizing unnecessary shuffles is key to tuning."
+    },
+    {
+      "id": 37,
+      "q": "What is backpressure in Flink and how does Flink propagate it?",
+      "a": "Backpressure occurs when a downstream operator processes data slower than an upstream operator produces it. Flink uses a credit-based flow control mechanism: downstream operators grant credits to upstream operators indicating buffer availability. When credits run out, the upstream operator slows down, and this propagates all the way back to the source."
+    },
+    {
+      "id": 38,
+      "q": "How do you diagnose and resolve a backpressure bottleneck in Flink?",
+      "a": "The Flink web UI shows backpressure ratio per operator. The bottleneck is the operator that is backpressured but does not itself show high output backpressure — it is the slow consumer. Resolution options: increase its parallelism, optimize its logic, add async I/O if it performs external calls, or upgrade resource allocation."
+    },
+    {
+      "id": 39,
+      "q": "What metrics are most important to monitor for Flink streaming job health?",
+      "a": "Key metrics include currentInputWatermark lag (how far behind event time is from wall clock), lastCheckpointDuration and lastCheckpointSize (checkpoint health), backpressureTimeMsPerSecond (bottleneck detection), numLateRecordsDropped (data quality), and records-in/out-per-second (throughput)."
+    },
+    {
+      "id": 40,
+      "q": "What is State TTL in Flink and why should you configure it?",
+      "a": "State TTL (Time-To-Live) automatically expires state entries after a configured duration. Without it, keyed state for inactive keys accumulates indefinitely, causing heap or RocksDB growth that eventually causes OOM (Out Of Memory) failures or checkpoint size explosion. TTL is especially critical for high-cardinality keys."
+    },
+    {
+      "id": 41,
+      "q": "What are incremental checkpoints and when should you enable them?",
+      "a": "Incremental checkpoints (available with RocksDB backend) only write the state changes since the last checkpoint instead of the full state, dramatically reducing checkpoint size and duration for large-state jobs. They are highly recommended when state exceeds a few gigabytes, at the cost of slightly more complex recovery (the checkpoint is a chain of incremental diffs)."
+    },
+    {
+      "id": 42,
+      "q": "What is the Flink Kubernetes Operator and what resources does it manage?",
+      "a": "The Flink Kubernetes Operator is a Kubernetes controller that manages Flink workloads as Custom Resources (FlinkDeployment for Application/Session clusters, FlinkSessionJob for session-mode jobs). It automates savepoint lifecycle, rolling upgrades, restart strategies, and integrates with the Autoscaler for reactive parallelism tuning."
+    },
+    {
+      "id": 43,
+      "q": "What is Reactive Mode in Flink and how does it differ from traditional static parallelism?",
+      "a": "In Reactive Mode, Flink automatically adjusts job parallelism to match the number of available TaskManager slots rather than requiring a predefined value. When a new TM pod is added (or removed), Flink rescales the running job from the latest checkpoint. This pairs with Kubernetes autoscalers to elastically scale based on lag or CPU."
+    },
+    {
+      "id": 44,
+      "q": "How does the Flink Autoscaler (part of the Kubernetes Operator) decide to change parallelism?",
+      "a": "The Autoscaler collects per-operator metrics such as busy time, backpressure, and true processing rate. It models each operator's utilization and computes the minimum parallelism needed to sustain the current load with headroom. It then applies parallelism changes by triggering a savepoint and restarting, avoiding manual tuning."
+    },
+    {
+      "id": 45,
+      "q": "What is the unified Source API (FLIP-27) and why was it introduced?",
+      "a": "The legacy SourceFunction was difficult to support correctly for both batch and streaming, event-time assignment, and watermark generation. FLIP-27 introduced a new Source interface separating SplitEnumerator (on JobManager, assigns splits) from SourceReader (on TaskManager, reads data), enabling cleaner batch/stream unification, better split-level watermarking, and easier connector development."
+    },
+    {
+      "id": 46,
+      "q": "How does Flink's Kafka source handle exactly-once semantics?",
+      "a": "The Kafka source stores committed Kafka offsets as part of Flink checkpoints, not in Kafka's consumer group. On recovery, Flink resets the Kafka consumer to the checkpointed offset and replays. On the sink side, the Kafka producer uses Kafka transactions via 2PC with Flink's checkpointing to ensure records are committed atomically."
+    },
+    {
+      "id": 47,
+      "q": "What is the difference between a tumbling and a sliding event-time window in terms of state overhead?",
+      "a": "A tumbling window has non-overlapping buckets — each record belongs to exactly one window, so state is bounded by one window's worth of data at a time. Sliding windows overlap: a record belongs to size/slide windows simultaneously, multiplying state by that factor. For large overlap ratios, AggregateFunction instead of WindowFunction is critical to keep per-window state small."
+    },
+    {
+      "id": 48,
+      "q": "What is operator chaining in Flink and what are its implications?",
+      "a": "Operator chaining fuses multiple operators into a single task (running in one thread in one slot) when they are connected by a forward exchange. This eliminates serialization and network overhead between them. You can disable chaining globally (disableOperatorChaining()) or per-operator (.disableChaining()) when profiling or when it causes issues."
+    },
+    {
+      "id": 49,
+      "q": "How does memory management work in a Flink TaskManager?",
+      "a": "Flink divides TaskManager memory into: JVM heap (framework + task heap), managed memory (controlled by Flink for RocksDB, sort, and hash operations), network memory (off-heap buffers for data exchange), JVM metaspace, and JVM overhead. Incorrect sizing — especially too little managed memory for RocksDB jobs — causes spilling to disk or OOM errors."
+    },
+    {
+      "id": 50,
+      "q": "What is PyFlink and what are its limitations compared to the Java API?",
+      "a": "PyFlink provides Python bindings for Flink's Table API and DataStream API, allowing Python UDFs and pipeline logic. Limitations include higher serialization overhead (data crosses the JVM-Python boundary via Apache Arrow or pickle), fewer low-level API features than Java, and generally lower throughput for compute-intensive operations due to the cross-process call overhead."
+    },
+    {
+      "id": 51,
+      "q": "Explain the object reuse optimization and when it can cause bugs.",
+      "a": "When object reuse is enabled (env.getConfig().enableObjectReuse()), Flink reuses the same mutable object instance for consecutive records passed to an operator, avoiding GC pressure. This can cause subtle bugs if user code stores a reference to the record beyond the current invocation — the stored reference points to mutated data from a later record."
+    },
+    {
+      "id": 52,
+      "q": "What is the Adaptive Scheduler in Flink and how does it help with stragglers?",
+      "a": "The Adaptive Scheduler (stable in Flink 1.15+) can start a job with fewer TaskManager slots than requested (if not all are available), then scale up as more slots become available. It also handles speculative execution for slow sub-tasks (stragglers) by launching duplicate tasks and using whichever finishes first, a common pattern from MapReduce adapted to streaming."
+    },
+    {
+      "id": 53,
+      "q": "What is the State Changelog backend and why was it introduced?",
+      "a": "The State Changelog backend (GA in Flink 1.17) decouples state persistence from checkpoint frequency: state changes are continuously streamed to a durable log (e.g., DFS), enabling very frequent lightweight checkpoints without the cost of full state snapshots. This dramatically reduces checkpoint intervals and therefore recovery time without burdening throughput."
+    },
+    {
+      "id": 54,
+      "q": "What is Flink's approach to handling skewed keys in a KeyedStream?",
+      "a": "Hot keys cause one sub-task to receive disproportionately more data. Mitigation strategies include: salting keys (appending a random suffix, then aggregating in two stages), pre-aggregating with a flatMap before keyBy, or using LocalKeyedAggregation to combine records before the shuffle. There is no built-in automatic skew handling comparable to Spark's AQE."
+    },
+    {
+      "id": 55,
+      "q": "What is the CoProcessFunction and when would you use it instead of a join?",
+      "a": "CoProcessFunction connects two DataStreams and provides separate processElement1 and processElement2 methods with access to shared keyed state and timers. It is used when you need asymmetric, stateful handling of two streams — for example, an enrichment where one stream is cached in state and the other is enriched against it with custom expiry logic not expressible as a standard join."
+    },
+    {
+      "id": 56,
+      "q": "How does Flink handle exactly-once across multiple sinks in a single job?",
+      "a": "Flink's 2PC protocol for each sink participates in the same checkpoint. All sinks pre-commit their pending transactions during the checkpoint, and once the checkpoint is complete, all sinks are notified to commit atomically. If the job fails between pre-commit and commit, all uncommitted transactions are aborted on recovery, ensuring no partial writes across sinks."
+    },
+    {
+      "id": 57,
+      "q": "What is the SQL Gateway in Flink and what does it enable?",
+      "a": "The SQL Gateway (GA in Flink 1.16) is a server process that exposes a REST and JDBC endpoint for submitting Flink SQL statements without running the full Flink client. It enables BI tools, notebooks, and external services to execute Flink SQL queries interactively and asynchronously, similar to HiveServer2 for Hive."
+    },
+    {
+      "id": 58,
+      "q": "What is the key architectural difference between Flink 1.x DataSet API and the batch execution mode of the DataStream API?",
+      "a": "The DataSet API was a separate execution path with its own optimizer and operators. The DataStream batch execution mode (introduced in Flink 1.12, DataSet deprecated in 2.0) runs batch jobs through the same streaming runtime but with batch-specific optimizations: blocking shuffles, sort-merge joins, and no need for watermarks or windows."
+    }
+  ]
+}

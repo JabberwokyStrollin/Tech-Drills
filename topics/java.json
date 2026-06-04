@@ -1,0 +1,284 @@
+{
+  "topic_id": "java",
+  "topic_label": "Java",
+  "topic_color": "#f89820",
+  "tags": ["language", "backend", "distributed-systems", "algorithms"],
+  "overview_md": "## What Is Java?\n\n**Java** is a statically typed, object-oriented, general-purpose programming language first released by Sun Microsystems in 1995. Unlike C or C++, Java compiles source code to **bytecode** — a platform-independent intermediate representation — rather than native machine code. That bytecode runs on the **JVM (Java Virtual Machine)**, which translates it to native instructions at runtime. This is the origin of the phrase *write once, run anywhere*.\n\n## The JVM, JRE, and JDK\n\n- **JVM (Java Virtual Machine)**: The runtime engine that loads, verifies, and executes bytecode. Each OS has its own JVM implementation.\n- **JRE (Java Runtime Environment)**: The JVM plus the standard class libraries — everything you need to *run* a Java program.\n- **JDK (Java Development Kit)**: The JRE plus compilers (`javac`), debuggers, and tools — everything you need to *write and compile* Java.\n\n```\nSource (.java) → javac → Bytecode (.class) → JVM → Native execution\n```\n\n## Object-Oriented Principles\n\nJava is built around four **OOP (Object-Oriented Programming)** pillars:\n\n1. **Encapsulation** — bundling data (fields) and behavior (methods) inside a class, and restricting direct access via access modifiers.\n2. **Inheritance** — a class can extend another class, inheriting its fields and methods.\n3. **Polymorphism** — a reference of a parent type can point to a child type; the correct method is resolved at runtime (dynamic dispatch).\n4. **Abstraction** — hiding implementation details behind interfaces or abstract classes.\n\n```java\npublic abstract class Shape {\n    public abstract double area();\n}\n\npublic class Circle extends Shape {\n    private final double radius;\n    public Circle(double radius) { this.radius = radius; }\n\n    @Override\n    public double area() { return Math.PI * radius * radius; }\n}\n```\n\n## Classes and Objects\n\nA **class** is a blueprint; an **object** is a heap-allocated instance of a class created with `new`. Every object has:\n- **Fields** (instance variables) that store state.\n- **Methods** that define behavior.\n- A reference returned by `new` stored on the stack (the actual object data is on the heap).\n\n**Constructors** are special methods with no return type that initialize a new object. Java provides a no-arg default constructor unless you define one.\n\n## Access Modifiers\n\n| Modifier | Class | Package | Subclass | World |\n|---|---|---|---|---|\n| `public` | ✓ | ✓ | ✓ | ✓ |\n| `protected` | ✓ | ✓ | ✓ | ✗ |\n| (none / package-private) | ✓ | ✓ | ✗ | ✗ |\n| `private` | ✓ | ✗ | ✗ | ✗ |\n\n## Interfaces and Abstract Classes\n\nAn **interface** defines a contract — a set of method signatures (and optionally `default` implementations since Java 8). A class can implement multiple interfaces. An **abstract class** can hold shared state and partial implementations but cannot be instantiated directly. Choose an interface when you need a pure contract; choose an abstract class when you want to share code among closely related types.\n\n```java\npublic interface Printable {\n    void print();\n    default String format() { return toString(); }\n}\n```\n\n## Generics\n\n**Generics** allow classes and methods to operate on typed parameters, providing compile-time type safety without casting.\n\n```java\npublic class Box<T> {\n    private T value;\n    public void set(T value) { this.value = value; }\n    public T get() { return value; }\n}\n```\n\n**Type erasure** means generic type information is removed at compile time; at runtime a `Box<String>` and a `Box<Integer>` are both just `Box`. **Wildcards** (`? extends T`, `? super T`) express bounded type relationships — the **PECS (Producer Extends, Consumer Super)** rule guides which to use.\n\n## Collections Framework\n\nThe **Java Collections Framework** provides standard data structures under the `java.util` package:\n\n- **List** (`ArrayList`, `LinkedList`) — ordered, index-accessible sequence.\n- **Set** (`HashSet`, `LinkedHashSet`, `TreeSet`) — no duplicates.\n- **Map** (`HashMap`, `LinkedHashMap`, `TreeMap`) — key-value pairs.\n- **Queue / Deque** (`ArrayDeque`, `PriorityQueue`) — FIFO (First In, First Out) and double-ended queues.\n\n`ArrayList` is backed by a resizable array; `LinkedList` by doubly-linked nodes. `HashMap` uses hashing with `equals`/`hashCode`; `TreeMap` keeps keys sorted via natural order or a `Comparator`.\n\n## Exception Handling\n\nJava exceptions derive from `Throwable`. **Checked exceptions** (subclasses of `Exception` but not `RuntimeException`) must be declared in a method signature with `throws` or caught. **Unchecked exceptions** (`RuntimeException` and its subclasses) need not be declared.\n\n```java\ntry {\n    Files.readAllBytes(Path.of(\"file.txt\"));\n} catch (IOException e) {\n    log.error(\"Read failed\", e);\n} finally {\n    // always runs\n}\n```\n\n**Try-with-resources** (Java 7+) automatically closes `AutoCloseable` resources:\n```java\ntry (InputStream is = new FileInputStream(\"file.txt\")) { ... }\n```\n\n## Memory Management and the GC\n\nJava uses automatic **GC (Garbage Collection)** — objects with no live references are eventually reclaimed. The heap is divided into regions:\n- **Young Generation** — newly allocated objects; minor GCs are frequent and fast.\n- **Old (Tenured) Generation** — long-lived objects promoted from young; major GCs are less frequent.\n- **Metaspace** (Java 8+, replaced PermGen) — class metadata.\n\nModern JVMs ship multiple collectors: **G1GC (Garbage First GC)** (default since Java 9), **ZGC**, and **Shenandoah** — all targeting low pause times. Tuning flags like `-Xms`, `-Xmx`, and `-XX:+UseZGC` control heap sizing and collector choice.\n\n## Concurrency\n\nJava has built-in threading via `java.lang.Thread` and `Runnable`, but the higher-level `java.util.concurrent` package is preferred.\n\n- **ExecutorService** — manages a thread pool; submit `Callable` or `Runnable` tasks.\n- **Future / CompletableFuture** — represent async results; `CompletableFuture` supports non-blocking composition.\n- **synchronized** keyword — intrinsic lock; one thread at a time inside the block.\n- **volatile** — guarantees visibility of writes across threads but not atomicity.\n- **Atomic classes** (`AtomicInteger`, `AtomicReference`) — lock-free, CAS (Compare-And-Swap) operations.\n- **ReentrantLock**, **ReadWriteLock** — explicit, flexible locks.\n\n```java\nExecutorService pool = Executors.newFixedThreadPool(4);\nFuture<Integer> result = pool.submit(() -> computeHeavy());\npool.shutdown();\n```\n\nThe **Java Memory Model (JMM)** defines visibility and ordering guarantees. The `happens-before` relationship ensures that actions in one thread are visible to another under the right synchronization.\n\n## Functional Programming (Java 8+)\n\nJava 8 introduced:\n- **Lambda expressions** — anonymous functions: `(x, y) -> x + y`.\n- **Functional interfaces** — interfaces with exactly one abstract method (annotated `@FunctionalInterface`): `Function<T,R>`, `Predicate<T>`, `Consumer<T>`, `Supplier<T>`.\n- **Method references** — shorthand lambdas: `String::toUpperCase`.\n- **Stream API** — lazy, pipeline-based processing of sequences.\n\n```java\nList<String> names = people.stream()\n    .filter(p -> p.getAge() > 30)\n    .map(Person::getName)\n    .sorted()\n    .collect(Collectors.toList());\n```\n\nStreams are lazy — intermediate operations (`filter`, `map`) are not executed until a terminal operation (`collect`, `forEach`, `reduce`) is called.\n\n## Optional\n\n`Optional<T>` (Java 8+) is a container that either holds a non-null value or is empty. It makes absence explicit and encourages avoiding null pointer exceptions.\n\n```java\nOptional<String> name = Optional.ofNullable(getValue());\nname.ifPresent(System.out::println);\nString safe = name.orElse(\"default\");\n```\n\n## Records, Sealed Classes, and Pattern Matching\n\n- **Records** (Java 16) — immutable data carriers; compiler generates constructor, `equals`, `hashCode`, and `toString` automatically.\n- **Sealed classes** (Java 17) — restrict which classes may extend a class or implement an interface, enabling exhaustive pattern matching.\n- **Pattern matching for instanceof** (Java 16) and **switch expressions** (Java 14+) reduce boilerplate.\n\n```java\npublic record Point(int x, int y) {}\n\nsealed interface Shape permits Circle, Rect {}\n\ndouble area = switch (shape) {\n    case Circle c -> Math.PI * c.radius() * c.radius();\n    case Rect r   -> r.width() * r.height();\n};\n```\n\n## Modules (JPMS)\n\nThe **JPMS (Java Platform Module System)**, introduced in Java 9, organizes code into **modules** declared in `module-info.java`. Modules explicitly declare which packages they export and which modules they require, improving encapsulation and reducing classpath hell.\n\n```java\nmodule com.example.app {\n    requires java.sql;\n    exports com.example.api;\n}\n```\n\n## I/O and NIO\n\n- **java.io** — stream-based, blocking I/O. `InputStream`, `OutputStream`, `Reader`, `Writer`.\n- **java.nio (New I/O)** — buffer-oriented, non-blocking channels (`FileChannel`, `SocketChannel`). `ByteBuffer` allows direct memory access.\n- **java.nio.file (NIO.2)** — modern file system API: `Path`, `Files`, `WatchService`.\n\n## Serialization\n\n**Serialization** converts an object to a byte stream via `ObjectOutputStream`. A class must implement `Serializable`. The `serialVersionUID` field controls version compatibility. Serialization has known security risks (deserialization of untrusted data can lead to remote code execution) — prefer explicit formats like JSON or Protobuf in modern code.\n\n## Annotations\n\n**Annotations** are metadata markers applied to code elements. Built-in examples: `@Override`, `@Deprecated`, `@SuppressWarnings`. Frameworks like Spring and JPA rely heavily on custom annotations processed at compile time (`@Retention(SOURCE)`) or runtime (`@Retention(RUNTIME)`) via reflection.\n\n## Reflection\n\n**Reflection** allows runtime inspection and manipulation of classes, fields, and methods via `java.lang.reflect`. It powers frameworks and ORMs but has performance overhead and breaks encapsulation. Java 9 modules restrict reflective access to non-exported packages by default.\n\n## Performance and JIT Compilation\n\nThe JVM's **JIT (Just-In-Time) compiler** converts hotspot bytecode to native machine code at runtime. Techniques include:\n- **Inlining** — replacing method calls with the method body.\n- **Escape analysis** — allocating short-lived objects on the stack instead of the heap.\n- **Loop unrolling** and **vectorization** — SIMD (Single Instruction, Multiple Data) optimizations.\n\nThe **HotSpot JVM** uses tiered compilation: interpreted → C1 (client) compiler → C2 (server) compiler, trading startup time for peak throughput.\n\n## Testing\n\n- **JUnit 5** — the standard unit testing framework; `@Test`, `@BeforeEach`, `@ParameterizedTest`.\n- **Mockito** — mocking library to isolate units under test.\n- **AssertJ** / **Hamcrest** — fluent assertion libraries.\n- **Integration testing** — frameworks like Spring Boot Test spin up a full context.\n\n## Build Tools\n\n- **Maven** — declarative XML-based build and dependency management with a standard lifecycle (`compile`, `test`, `package`, `install`, `deploy`).\n- **Gradle** — Groovy/Kotlin DSL build tool, incremental and highly cacheable; preferred for large projects.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is bytecode and why does Java compile to it instead of native machine code?",
+      "a": "Bytecode is a platform-independent intermediate representation that the JVM interprets or compiles at runtime. Compiling to bytecode rather than native code means the same .class files can run on any OS that has a JVM, fulfilling Java's 'write once, run anywhere' promise."
+    },
+    {
+      "id": 2,
+      "q": "What is the difference between the JDK, JRE, and JVM?",
+      "a": "The JVM is the runtime engine that executes bytecode. The JRE bundles the JVM with the standard class libraries needed to run programs. The JDK adds compilers, debuggers, and tooling on top of the JRE, making it the full development environment."
+    },
+    {
+      "id": 3,
+      "q": "What are the four pillars of OOP as implemented in Java?",
+      "a": "Encapsulation bundles state and behavior inside a class and restricts external access. Inheritance lets a subclass reuse and extend a parent class. Polymorphism allows a parent-type reference to invoke subclass behavior at runtime. Abstraction hides implementation details behind interfaces or abstract classes."
+    },
+    {
+      "id": 4,
+      "q": "What does the `final` keyword do when applied to a variable, method, and class respectively?",
+      "a": "On a variable, `final` prevents reassignment after initialization. On a method, it prevents subclasses from overriding it. On a class, it prevents any subclassing entirely — for example, `String` is final."
+    },
+    {
+      "id": 5,
+      "q": "What is the difference between an interface and an abstract class, and when should you choose each?",
+      "a": "An interface defines a pure contract; a class can implement multiple interfaces but cannot extend multiple abstract classes. Abstract classes can hold shared state and partial implementations. Prefer interfaces for unrelated types sharing a contract; prefer abstract classes when closely related types share code and state."
+    },
+    {
+      "id": 6,
+      "q": "What are `default` methods on interfaces, and why were they introduced in Java 8?",
+      "a": "Default methods provide a concrete implementation inside an interface, so existing implementations don't break when new methods are added. They were introduced primarily to allow the Collections Framework to add Stream-friendly methods (like `forEach`, `stream`) without requiring all existing implementations to change."
+    },
+    {
+      "id": 7,
+      "q": "Explain type erasure in Java generics and one concrete consequence it has at runtime.",
+      "a": "Type erasure removes generic type parameters at compile time and replaces them with their bounds (or `Object`). A concrete consequence is that you cannot use `instanceof` with a parameterized type — `if (list instanceof List<String>)` is a compile error — nor can you directly create instances of a type parameter like `new T()`."
+    },
+    {
+      "id": 8,
+      "q": "What is the PECS rule for generics wildcards?",
+      "a": "PECS stands for Producer Extends, Consumer Super. If a parameterized type produces values (you read from it), use `? extends T`. If it consumes values (you write to it), use `? super T`. This allows methods to accept the widest possible range of compatible collection types."
+    },
+    {
+      "id": 9,
+      "q": "How does `HashMap` work internally, and what happens when two keys have the same `hashCode`?",
+      "a": "HashMap stores entries in an array of buckets indexed by `key.hashCode() % capacity`. When two keys hash to the same bucket (a collision), Java 8+ stores them in a linked list that converts to a balanced tree (red-black) once a bucket exceeds 8 entries. Retrieval then calls `equals` to find the exact key."
+    },
+    {
+      "id": 10,
+      "q": "What contract must you uphold when overriding `equals` in Java?",
+      "a": "Equals must be reflexive (`x.equals(x)` is true), symmetric (`x.equals(y)` implies `y.equals(x)`), transitive, consistent across multiple calls, and `x.equals(null)` must return false. Critically, whenever you override `equals` you must also override `hashCode` so equal objects produce the same hash — this is required for correct HashMap and HashSet behavior."
+    },
+    {
+      "id": 11,
+      "q": "What is the difference between checked and unchecked exceptions in Java?",
+      "a": "Checked exceptions extend `Exception` (but not `RuntimeException`) and must either be caught or declared with `throws` — the compiler enforces this. Unchecked exceptions extend `RuntimeException` and require no declaration; they typically indicate programming errors (null dereference, out-of-bounds) rather than recoverable conditions."
+    },
+    {
+      "id": 12,
+      "q": "What does the try-with-resources statement do and what interface must a resource implement?",
+      "a": "Try-with-resources automatically calls `close()` on declared resources when the block exits, whether normally or via exception. The resource must implement `java.lang.AutoCloseable`. This eliminates the boilerplate of a finally block and ensures resources like streams and connections are always released."
+    },
+    {
+      "id": 13,
+      "q": "How does the JVM's generational garbage collector divide the heap?",
+      "a": "The heap is split into a Young Generation (further divided into Eden and two Survivor spaces) and an Old (Tenured) Generation. New objects are allocated in Eden; objects that survive minor GC cycles are promoted to Old. This model exploits the generational hypothesis — most objects die young — making minor GCs cheap and frequent."
+    },
+    {
+      "id": 14,
+      "q": "What distinguishes G1GC from older collectors, and when is it a good choice?",
+      "a": "G1GC (Garbage First) divides the heap into equal-sized regions rather than fixed generational areas, allowing it to prioritize collecting the regions with the most garbage first. It targets predictable pause-time goals via `-XX:MaxGCPauseMillis` and is a good default for large heaps (>4 GB) where predictable latency matters more than raw throughput."
+    },
+    {
+      "id": 15,
+      "q": "What is the difference between `volatile` and `synchronized` in Java concurrency?",
+      "a": "`volatile` guarantees that writes to a variable are immediately visible to other threads (prevents CPU caching), but does not provide atomicity for compound operations like check-then-act. `synchronized` provides both mutual exclusion and memory visibility, making the guarded block atomic at the thread level."
+    },
+    {
+      "id": 16,
+      "q": "What is a `CompletableFuture` and how does it differ from a plain `Future`?",
+      "a": "A plain `Future` lets you retrieve an async result but blocks on `get()` with no way to attach callbacks. `CompletableFuture` supports non-blocking composition through methods like `thenApply`, `thenCompose`, and `exceptionally`, enabling declarative async pipelines. It also allows manual completion via `complete()` or `completeExceptionally()`."
+    },
+    {
+      "id": 17,
+      "q": "Explain the happens-before relationship in the Java Memory Model.",
+      "a": "Happens-before is a guarantee that memory writes in one action are visible to a later action. Key rules: a write to a `volatile` variable happens-before every subsequent read of that variable; an action in a thread happens-before every action in another thread that successfully calls `Thread.join()` on it; monitor unlock happens-before subsequent lock of the same monitor."
+    },
+    {
+      "id": 18,
+      "q": "What is a thread-safe class, and what techniques does Java offer to achieve thread safety?",
+      "a": "A thread-safe class behaves correctly when accessed concurrently from multiple threads without external synchronization. Techniques include confinement (don't share state), immutability (make fields final and publish safely), `synchronized` methods/blocks, explicit `Lock` objects, atomic variables (CAS-based), and high-level concurrent collections like `ConcurrentHashMap`."
+    },
+    {
+      "id": 19,
+      "q": "What is a deadlock, and what conditions are necessary for one to occur?",
+      "a": "A deadlock is a state where two or more threads each hold a lock the other needs, so all are blocked forever. The four necessary conditions (Coffman conditions) are mutual exclusion, hold-and-wait, no preemption, and circular wait. Breaking any one condition — for example, acquiring all locks in a consistent global order — prevents deadlock."
+    },
+    {
+      "id": 20,
+      "q": "What does `ConcurrentHashMap` do differently from `Collections.synchronizedMap(new HashMap<>())`?",
+      "a": "`synchronizedMap` wraps every method in a single intrinsic lock, so only one thread can read or write at a time. `ConcurrentHashMap` uses lock striping (segmented or node-level locking in Java 8+), allowing concurrent reads and many concurrent writes with no locking at all for reads, delivering far higher throughput under contention."
+    },
+    {
+      "id": 21,
+      "q": "What is a lambda expression and what prerequisite must the target type satisfy?",
+      "a": "A lambda expression is a concise anonymous function — `(params) -> body` — that can be assigned to a functional interface. A functional interface must have exactly one abstract method (though it may have any number of `default` or `static` methods). The compiler infers which method the lambda implements from the target type."
+    },
+    {
+      "id": 22,
+      "q": "What is the difference between `map` and `flatMap` in the Stream API?",
+      "a": "`map` applies a function to each element and wraps the result in a Stream, producing a `Stream<Stream<T>>` if the function returns a collection. `flatMap` applies the function and then flattens all resulting streams into a single stream. Use `flatMap` when the mapping function itself returns a `Stream` or `Optional`."
+    },
+    {
+      "id": 23,
+      "q": "What does it mean for a Stream to be lazy, and why does that matter?",
+      "a": "Intermediate Stream operations (`filter`, `map`, `sorted`) build up a pipeline description but do not process any elements until a terminal operation (`collect`, `forEach`, `findFirst`) is called. Laziness matters because the JVM can fuse operations to minimize passes over data and short-circuit early — for example, `findFirst` stops processing as soon as one match is found."
+    },
+    {
+      "id": 24,
+      "q": "What is `Optional` and what problem does it address compared to returning `null`?",
+      "a": "`Optional<T>` is a container that explicitly represents the presence or absence of a value. Returning `null` is silent — callers may forget to null-check and encounter `NullPointerException`. `Optional` forces the caller to consciously handle the empty case with methods like `orElse`, `orElseThrow`, or `ifPresent`."
+    },
+    {
+      "id": 25,
+      "q": "What are Java records and what code does the compiler automatically generate for them?",
+      "a": "Records (Java 16) are immutable data classes declared with `record Point(int x, int y) {}`. The compiler generates a canonical constructor, `private final` fields, accessor methods (`x()`, `y()`), and correct `equals`, `hashCode`, and `toString` implementations. They reduce boilerplate for simple value-carrying types."
+    },
+    {
+      "id": 26,
+      "q": "What are sealed classes and how do they enable safer pattern matching?",
+      "a": "Sealed classes restrict which classes may extend or implement them via a `permits` clause. Because the compiler knows the complete set of permitted subtypes, a `switch` expression over a sealed type can be checked for exhaustiveness at compile time — you cannot forget a case — which eliminates the need for defensive default branches when all variants are covered."
+    },
+    {
+      "id": 27,
+      "q": "What is the JPMS and what problem does it solve compared to the traditional classpath?",
+      "a": "The JPMS (Java Platform Module System, Java 9) organizes code into named modules that explicitly declare their dependencies (`requires`) and public API (`exports`). The traditional classpath had no encapsulation between JARs — any code could access any public class. Modules enforce strong encapsulation at the package level and catch missing dependencies at startup rather than at runtime."
+    },
+    {
+      "id": 28,
+      "q": "What is the difference between `String`, `StringBuilder`, and `StringBuffer`?",
+      "a": "`String` is immutable — every concatenation creates a new object. `StringBuilder` is mutable and efficient for building strings in a loop but is not thread-safe. `StringBuffer` is identical to `StringBuilder` but synchronizes every method, making it thread-safe at a performance cost. In single-threaded code, always prefer `StringBuilder`."
+    },
+    {
+      "id": 29,
+      "q": "How does String interning work in Java and what is the String pool?",
+      "a": "The JVM maintains a **String pool** (part of the heap since Java 7) of unique string literals. When you write `\"hello\"` in code, Java interns it — storing one shared instance and returning it for all identical literals. `String.intern()` can explicitly add a runtime string to the pool. This saves memory but means `==` on literals works unexpectedly, which is why `equals` should always be used for string comparison."
+    },
+    {
+      "id": 30,
+      "q": "What is autoboxing and unboxing, and what performance pitfall can they cause?",
+      "a": "Autoboxing is the automatic conversion of a primitive (e.g., `int`) to its wrapper class (`Integer`) when needed; unboxing is the reverse. The pitfall is inadvertent object allocation in tight loops — for example, summing `List<Integer>` via a primitive accumulator triggers repeated unboxing and boxing — and potential `NullPointerException` when unboxing a null `Integer`."
+    },
+    {
+      "id": 31,
+      "q": "What is the difference between `==` and `equals` for objects?",
+      "a": "`==` compares object references — whether two variables point to the exact same heap object. `equals` compares logical equality — defined by the class's own implementation. For `String`, `==` on two literals may return true due to interning, but two `new String(\"x\")` objects are distinct references, so you must use `equals` for reliable content comparison."
+    },
+    {
+      "id": 32,
+      "q": "What is reflection, and what are its main trade-offs?",
+      "a": "Reflection allows runtime inspection and invocation of classes, methods, and fields via `java.lang.reflect`, bypassing compile-time checks. Trade-offs include performance overhead (method lookup is slower than direct calls), broken encapsulation (private members can be accessed with `setAccessible(true)`), and harder-to-reason-about code. Java 9 modules add an additional layer of access restrictions."
+    },
+    {
+      "id": 33,
+      "q": "Why is Java serialization considered a security risk and what are safer alternatives?",
+      "a": "Deserializing untrusted byte streams can trigger arbitrary code execution via gadget chains in classes on the classpath that implement `readObject` with side effects. Safer alternatives include structured text formats like JSON (Jackson, Gson) or binary formats like Protocol Buffers and Avro that have no executable deserialization hooks."
+    },
+    {
+      "id": 34,
+      "q": "What is JIT compilation and how does tiered compilation work?",
+      "a": "JIT (Just-In-Time) compilation converts frequently executed bytecode to native machine code at runtime. HotSpot uses tiered compilation: code starts interpreted (Tier 0), is then compiled by the fast C1 compiler for profiling (Tiers 1–3), and hotspots are eventually compiled by the heavily optimizing C2 compiler (Tier 4). This trades startup speed for peak throughput."
+    },
+    {
+      "id": 35,
+      "q": "What is escape analysis and how can it improve performance?",
+      "a": "Escape analysis is a JIT optimization where the compiler determines whether an object's reference can 'escape' the current method or thread. If it cannot, the JVM may allocate it on the stack instead of the heap (stack allocation), eliminating GC pressure, or may apply scalar replacement, decomposing the object into primitive fields directly in registers."
+    },
+    {
+      "id": 36,
+      "q": "What annotations does JUnit 5 provide for controlling test lifecycle?",
+      "a": "`@Test` marks a test method. `@BeforeEach` and `@AfterEach` run before and after every test. `@BeforeAll` and `@AfterAll` run once per class (must be static unless using `@TestInstance(Lifecycle.PER_CLASS)`). `@ParameterizedTest` with a source annotation like `@ValueSource` or `@MethodSource` runs one test with multiple inputs."
+    },
+    {
+      "id": 37,
+      "q": "What is the difference between Maven's compile, test, and provided dependency scopes?",
+      "a": "`compile` (default) puts the dependency on the classpath for compilation, testing, and runtime. `test` makes it available only during test compilation and execution, not packaged into the final artifact. `provided` is on the classpath for compile and test but excluded from packaging because the runtime container (e.g., an app server) is expected to supply it."
+    },
+    {
+      "id": 38,
+      "q": "What is the `var` keyword introduced in Java 10, and what are its limitations?",
+      "a": "`var` enables local variable type inference — the compiler infers the type from the initializer. It only works for local variables with an initializer; it cannot be used for method parameters, return types, or fields. It does not change the static typing of the language; the inferred type is fixed at compile time."
+    },
+    {
+      "id": 39,
+      "q": "What are method references in Java and what four forms do they take?",
+      "a": "Method references are shorthand for lambdas that call a single method. The four forms are: static method (`ClassName::staticMethod`), instance method on a particular instance (`instance::method`), instance method on an arbitrary instance of a type (`ClassName::instanceMethod`), and constructor reference (`ClassName::new`)."
+    },
+    {
+      "id": 40,
+      "q": "What is a `ForkJoinPool` and how does the work-stealing algorithm work?",
+      "a": "`ForkJoinPool` is an `ExecutorService` optimized for recursive, divide-and-conquer tasks using `RecursiveTask` and `RecursiveAction`. Each worker thread has a double-ended deque of tasks. When a thread exhausts its own deque, it steals tasks from the tail of another thread's deque, keeping all threads busy and minimizing idle time."
+    },
+    {
+      "id": 41,
+      "q": "What is the `Comparable` interface and how does it differ from `Comparator`?",
+      "a": "`Comparable<T>` is implemented by a class to define its natural ordering via `compareTo`. `Comparator<T>` is an external strategy for ordering that can be passed to sort methods, allowing multiple orderings for the same class without modifying it. Java 8 added `Comparator.comparing` factory methods for concise comparator composition."
+    },
+    {
+      "id": 42,
+      "q": "How do `Collectors.groupingBy` and `Collectors.partitioningBy` differ?",
+      "a": "`groupingBy` groups elements by a classifier function, producing a `Map<K, List<T>>` with arbitrary key types. `partitioningBy` accepts a predicate and always returns a `Map<Boolean, List<T>>` with exactly two groups — elements that match and those that don't. Both support downstream collectors for further reduction."
+    },
+    {
+      "id": 43,
+      "q": "What is a `WeakHashMap` and what use case is it designed for?",
+      "a": "`WeakHashMap` holds weak references to its keys. When a key is no longer strongly referenced elsewhere, the GC can reclaim it and the entry is removed from the map. This is useful for cache-like structures where entries should be evicted automatically when the key becomes unreachable, such as associating metadata with objects without preventing their collection."
+    },
+    {
+      "id": 44,
+      "q": "What is the purpose of `Phaser`, and how does it improve on `CountDownLatch` and `CyclicBarrier`?",
+      "a": "`Phaser` is a reusable synchronization barrier that supports a variable number of parties that can register and deregister dynamically. `CountDownLatch` cannot be reset and has a fixed count; `CyclicBarrier` is reusable but has a fixed party count. `Phaser` combines both properties and supports multi-phase algorithms where the participant count changes across phases."
+    },
+    {
+      "id": 45,
+      "q": "What is `ThreadLocal` and what are the risks of using it in a thread-pool environment?",
+      "a": "`ThreadLocal` provides each thread its own isolated copy of a variable without synchronization. In a thread pool, threads are reused — if a `ThreadLocal` value is set during one task and not explicitly removed, the next task on that thread will see stale data. Always call `remove()` in a finally block when using `ThreadLocal` with pooled threads."
+    },
+    {
+      "id": 46,
+      "q": "What is class loading in Java and what is the parent-delegation model?",
+      "a": "Class loading is the process of reading a `.class` file and creating a `Class` object in the JVM. Under the parent-delegation model, a class loader first delegates the load request to its parent; only if the parent cannot find the class does the child loader attempt to load it. This prevents classes in the bootstrap classpath from being overridden by user-supplied classes."
+    },
+    {
+      "id": 47,
+      "q": "What is the difference between `Serializable` and `Externalizable`?",
+      "a": "`Serializable` is a marker interface; the JVM handles serialization automatically via reflection, including all non-transient fields. `Externalizable` requires you to implement `writeExternal` and `readExternal` explicitly, giving full control over the serialized form. `Externalizable` has better performance but demands more maintenance when the class changes."
+    },
+    {
+      "id": 48,
+      "q": "What is a phantom reference, and how does it differ from weak and soft references?",
+      "a": "A soft reference is cleared only when the JVM needs memory, making it suitable for caches. A weak reference is cleared at the next GC cycle once no strong reference exists. A phantom reference's `get()` always returns null — it is enqueued in a `ReferenceQueue` after the object's finalizer runs, useful for post-mortem cleanup without the pitfalls of `finalize()`."
+    },
+    {
+      "id": 49,
+      "q": "What is the `instanceof` pattern matching syntax introduced in Java 16?",
+      "a": "Pattern matching for `instanceof` lets you combine the type test and cast in one expression: `if (obj instanceof String s) { ... use s ... }`. If `obj` is a `String`, it is automatically bound to the variable `s` within the scope of the true branch, eliminating an explicit cast and reducing the chance of `ClassCastException`."
+    },
+    {
+      "id": 50,
+      "q": "What are virtual threads (Project Loom) introduced in Java 21, and what problem do they solve?",
+      "a": "Virtual threads are lightweight threads managed by the JVM rather than the OS. Traditional (platform) threads map 1:1 to OS threads, making it expensive to have thousands of them. Virtual threads are cheap enough to create one per task — millions can exist simultaneously — because the JVM multiplexes them onto a small carrier thread pool, dramatically simplifying concurrent code that would otherwise need reactive or async patterns."
+    },
+    {
+      "id": 51,
+      "q": "How does `String.format` differ from a text block introduced in Java 15?",
+      "a": "`String.format` builds a string at runtime by substituting arguments into a format string, useful for dynamic content. Text blocks are a compile-time syntax using triple-quote delimiters (`\"\"\"`) that preserve multi-line structure and manage indentation automatically, making embedded SQL, JSON, or HTML far more readable without escaping newlines."
+    },
+    {
+      "id": 52,
+      "q": "What is the `Executor` framework and what advantage does it have over creating raw threads?",
+      "a": "The `Executor` framework (from `java.util.concurrent`) decouples task submission from thread management. Instead of `new Thread(runnable).start()`, you submit to an `ExecutorService` backed by a pool. This amortizes thread creation cost, bounds the number of concurrent threads to prevent resource exhaustion, and provides lifecycle management (`shutdown`, `awaitTermination`)."
+    },
+    {
+      "id": 53,
+      "q": "What is the purpose of `@FunctionalInterface` and does omitting it break anything?",
+      "a": "`@FunctionalInterface` is an informational annotation that tells the compiler to enforce the single-abstract-method constraint, producing a compile error if you accidentally add a second abstract method. Omitting the annotation does not break lambda assignment — any interface with exactly one abstract method is structurally a functional interface — but the annotation serves as documentation and a compile-time guard."
+    },
+    {
+      "id": 54,
+      "q": "What is the difference between `parallelStream()` and `stream()` and when should you avoid the parallel version?",
+      "a": "`parallelStream()` splits the workload across the common ForkJoinPool for potential CPU-bound speedups on large datasets. Avoid it when the operation has side effects or mutable shared state, when tasks are too short for parallelism overhead to pay off, or when it would contend with other ForkJoinPool users. Always benchmark before using it, as it can be slower on small or IO-bound workloads."
+    },
+    {
+      "id": 55,
+      "q": "At the Staff Engineer level, how would you approach choosing between reactive/async programming and virtual threads for a high-concurrency service in Java?",
+      "a": "Virtual threads (Java 21) allow blocking code to scale without callback chains, dramatically reducing cognitive complexity while achieving the same thread-per-request throughput that required reactive frameworks before. Reactive frameworks (Project Reactor, RxJava) are still valuable when you need backpressure semantics, fine-grained resource control across service boundaries, or must integrate with existing reactive pipelines. For greenfield high-concurrency services on Java 21+, virtual threads with structured concurrency are generally the lower-complexity default; reactive is justified when the ecosystem or backpressure requirements demand it."
+    }
+  ]
+}

@@ -1,0 +1,316 @@
+{
+  "topic_id": "kubernetes-eks",
+  "topic_label": "Kubernetes / EKS",
+  "topic_color": "#326CE5",
+  "tags": [
+    "devops",
+    "infrastructure",
+    "cloud",
+    "distributed-systems",
+    "containers",
+    "backend"
+  ],
+  "overview_md": "# Kubernetes / EKS\n\n## What Is Kubernetes?\n\n**Kubernetes** (commonly abbreviated **K8s** — the \"8\" replaces the eight letters between K and s) is an open-source **container orchestration** platform originally developed at Google and donated to the **CNCF** (Cloud Native Computing Foundation) in 2014. It automates the deployment, scaling, and lifecycle management of containerized workloads across a cluster of machines.\n\nBefore Kubernetes, teams ran containers directly on VMs using tools like **Docker Compose** or custom shell scripts. As workloads scaled to dozens of services and hundreds of containers, manual management became unworkable. Kubernetes introduced a declarative, self-healing control loop: you describe *desired state* and the system continuously works to reconcile actual state against it.\n\n---\n\n## Core Architecture\n\nA Kubernetes deployment is called a **cluster**. Every cluster has two logical planes:\n\n### Control Plane\n\nThe control plane is the brain of the cluster. Its components run on one or more dedicated **control-plane nodes** (sometimes called master nodes).\n\n| Component | Role |\n|---|---|\n| **kube-apiserver** | The single entry point for all cluster operations. All kubectl commands, controllers, and kubelets talk to the API server over HTTPS. |\n| **etcd** | A distributed key-value store that holds the entire cluster state. If etcd is lost without a backup, the cluster is unrecoverable. |\n| **kube-scheduler** | Watches for newly created Pods with no assigned node and selects a node based on resource requests, affinity rules, taints, and tolerations. |\n| **kube-controller-manager** | Runs a collection of control loops (Deployment controller, ReplicaSet controller, Node controller, etc.) that reconcile actual state with desired state. |\n| **cloud-controller-manager** | Integrates with cloud provider APIs (AWS, GCP, Azure) to manage load balancers, node lifecycle, and storage volumes. |\n\n### Data Plane (Worker Nodes)\n\nWorker nodes run the actual application workloads.\n\n| Component | Role |\n|---|---|\n| **kubelet** | An agent that runs on every node. It registers the node with the API server and ensures containers described in PodSpecs are running. |\n| **kube-proxy** | Maintains iptables / IPVS rules on each node to implement Service-level load balancing and network routing. |\n| **Container runtime** | The software that actually runs containers. Common choices: **containerd** (default in modern K8s), **CRI-O**. Docker is no longer directly supported as a runtime after K8s 1.24. |\n\n---\n\n## Kubernetes Objects\n\nKubernetes manages resources described as **objects** — persistent entities in the cluster. Every object has:\n- **apiVersion** — which API group and version (e.g., `apps/v1`)\n- **kind** — the object type (e.g., `Deployment`)\n- **metadata** — name, namespace, labels, annotations\n- **spec** — desired state\n- **status** — current observed state (managed by K8s, not the user)\n\n### Pod\n\nA **Pod** is the smallest deployable unit in Kubernetes. It wraps one or more containers that share a network namespace (same IP address) and can share storage volumes. Containers in the same Pod communicate over `localhost`.\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: my-app\n  labels:\n    app: my-app\nspec:\n  containers:\n  - name: app\n    image: my-app:1.2.3\n    ports:\n    - containerPort: 8080\n    resources:\n      requests:\n        cpu: \"250m\"\n        memory: \"128Mi\"\n      limits:\n        cpu: \"500m\"\n        memory: \"256Mi\"\n```\n\nPods are **ephemeral** — they can be killed and replaced at any time. You should almost never create bare Pods in production; use a higher-level controller instead.\n\n### ReplicaSet\n\nA **ReplicaSet** ensures that a specified number of identical Pod replicas are running at any given time. It uses a **label selector** to identify which Pods it owns. You rarely create ReplicaSets directly; Deployments manage them for you.\n\n### Deployment\n\nA **Deployment** manages a ReplicaSet and provides declarative rolling updates and rollbacks. It is the standard way to run stateless applications.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: my-app\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: my-app\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 1\n      maxSurge: 1\n  template:\n    metadata:\n      labels:\n        app: my-app\n    spec:\n      containers:\n      - name: app\n        image: my-app:1.2.3\n```\n\n**Rolling update**: Kubernetes incrementally replaces old Pods with new ones, keeping `maxUnavailable` Pods as the ceiling of unavailability and `maxSurge` as the ceiling of over-provisioning.\n\n### StatefulSet\n\nA **StatefulSet** manages stateful applications. Unlike Deployments, it guarantees:\n- Stable, persistent Pod names (e.g., `kafka-0`, `kafka-1`)\n- Ordered, graceful scaling and rollout\n- Each Pod gets its own **PVC** (PersistentVolumeClaim) that is not destroyed when the Pod is replaced\n\nUsed for databases, message brokers, and anything requiring stable identity.\n\n### DaemonSet\n\nA **DaemonSet** ensures that exactly one Pod runs on every node (or a subset matching a selector). Typical use cases: log collectors (Fluentd, Filebeat), monitoring agents (Datadog, node-exporter), network plugins.\n\n### Job and CronJob\n\nA **Job** runs one or more Pods to completion. A **CronJob** schedules Jobs on a cron schedule. Used for batch processing, database migrations, report generation.\n\n### ConfigMap and Secret\n\n**ConfigMap** stores non-sensitive configuration data as key-value pairs or files. **Secret** stores sensitive data (passwords, tokens, TLS certs) encoded in base64. Secrets can be mounted as files or injected as environment variables. By default, Secrets are *not* encrypted at rest in etcd — enabling **envelope encryption** with a KMS (Key Management Service) provider is a best practice.\n\n### Namespace\n\nA **Namespace** provides a logical partition within a cluster. Resources in different Namespaces are isolated by name but share the same underlying cluster resources unless **ResourceQuota** and **LimitRange** objects are applied. Common namespaces: `default`, `kube-system`, `kube-public`.\n\n---\n\n## Networking\n\n### The Kubernetes Network Model\n\nKubernetes mandates a flat networking model:\n- Every Pod gets a unique cluster-routable IP address\n- All Pods can communicate with all other Pods without NAT (Network Address Translation)\n- Nodes can communicate with all Pods\n\n**CNI** (Container Network Interface) plugins implement this model. Common CNIs: **Calico** (policy-rich, widely used), **Cilium** (eBPF-based, high performance), **Flannel** (simple overlay), **AWS VPC CNI** (native VPC IPs on EKS).\n\n### Service\n\nA **Service** provides a stable virtual IP (**ClusterIP**) and DNS name that load-balances traffic across a dynamic set of Pods matched by label selector. Service types:\n\n| Type | Description |\n|---|---|\n| **ClusterIP** | Default. Only reachable inside the cluster. |\n| **NodePort** | Exposes the Service on a static port on every node. Accessible from outside the cluster via `<NodeIP>:<NodePort>`. |\n| **LoadBalancer** | Provisions a cloud load balancer (e.g., AWS NLB or CLB on EKS). |\n| **ExternalName** | Maps a Service to an external DNS name via CNAME. |\n\n### Ingress\n\n**Ingress** is an API object that manages external HTTP/HTTPS access to Services. It defines routing rules (host-based, path-based) and optionally terminates TLS. An **Ingress Controller** (e.g., NGINX Ingress, AWS ALB Ingress Controller, Traefik) must be running in the cluster to fulfill Ingress rules.\n\n### DNS\n\n**CoreDNS** runs inside the cluster and provides DNS-based service discovery. A Service named `my-svc` in namespace `my-ns` is reachable at `my-svc.my-ns.svc.cluster.local`.\n\n---\n\n## Storage\n\n### Volumes\n\nA **Volume** in Kubernetes is a directory accessible to containers in a Pod. Its lifetime is tied to the Pod (unlike a container restart). Common volume types: `emptyDir` (scratch space), `hostPath` (mounts a node path), `configMap`, `secret`, `projected`.\n\n### PersistentVolume and PersistentVolumeClaim\n\nA **PV** (PersistentVolume) is a piece of storage provisioned in the cluster, backed by a cloud disk (AWS EBS, GCP PD), NFS, or other storage system. A **PVC** (PersistentVolumeClaim) is a user's request for storage. Kubernetes binds a PVC to a matching PV.\n\n**Dynamic provisioning** eliminates pre-creating PVs. A **StorageClass** defines the provisioner (e.g., `ebs.csi.aws.com`) and parameters (volume type, IOPS). When a PVC references a StorageClass, the provisioner creates the underlying storage automatically.\n\n```yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data-pvc\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: gp3\n  resources:\n    requests:\n      storage: 20Gi\n```\n\n**Access modes**: `ReadWriteOnce` (single node read-write), `ReadOnlyMany` (many nodes read-only), `ReadWriteMany` (many nodes read-write — requires a networked filesystem like EFS or NFS).\n\n---\n\n## Scheduling and Resource Management\n\n### Resource Requests and Limits\n\n- **Request**: The amount of CPU/memory the scheduler uses to place the Pod. The node must have at least this much available.\n- **Limit**: The hard ceiling. Exceeding CPU limit causes throttling; exceeding memory limit causes the container to be OOM-killed (Out of Memory killed).\n\n**QoS** (Quality of Service) classes:\n- **Guaranteed**: requests == limits for all containers. Highest priority.\n- **Burstable**: requests < limits. Medium priority.\n- **BestEffort**: no requests/limits. First evicted under pressure.\n\n### LimitRange and ResourceQuota\n\n**LimitRange** sets default and maximum resource requests/limits per container in a Namespace. **ResourceQuota** caps the total resources (CPU, memory, object count) consumed by all Pods in a Namespace.\n\n### Node Affinity, Taints, and Tolerations\n\n**Node affinity** rules express preferences or requirements for which nodes a Pod can be scheduled on (e.g., `requiredDuringSchedulingIgnoredDuringExecution` for hard rules).\n\n**Taints** are marks on nodes that repel Pods unless the Pod has a matching **toleration**. Common use: taint GPU nodes so only GPU workloads land there.\n\n```yaml\n# Taint applied to a node:\nkubectl taint nodes gpu-node-1 nvidia.com/gpu=present:NoSchedule\n\n# Toleration in a Pod spec:\ntolerations:\n- key: \"nvidia.com/gpu\"\n  operator: \"Equal\"\n  value: \"present\"\n  effect: \"NoSchedule\"\n```\n\n**Pod Affinity / Anti-Affinity** controls co-location of Pods relative to other Pods. Anti-affinity is critical for HA (High Availability) — spreading replicas across availability zones.\n\n### Horizontal Pod Autoscaler (HPA) and Vertical Pod Autoscaler (VPA)\n\n**HPA** (Horizontal Pod Autoscaler) scales the number of Pod replicas based on observed metrics (CPU, memory, or custom metrics via the **metrics-server** or **Prometheus Adapter**). **VPA** (Vertical Pod Autoscaler) adjusts the CPU/memory requests of existing Pods.\n\n---\n\n## Health Checks\n\nKubernetes supports three probe types per container:\n\n| Probe | Action on failure |\n|---|---|\n| **livenessProbe** | Container is restarted |\n| **readinessProbe** | Pod is removed from Service endpoints (stops receiving traffic) |\n| **startupProbe** | Disables liveness/readiness checks until the app has started; prevents premature kills during slow startup |\n\nProbes can use HTTP GET, TCP socket, or exec (run a command in the container).\n\n---\n\n## RBAC (Role-Based Access Control)\n\n**RBAC** controls who can do what in the cluster. Key objects:\n\n- **Role** / **ClusterRole**: Define a set of permissions (verbs: `get`, `list`, `watch`, `create`, `delete`) on resources.\n- **RoleBinding** / **ClusterRoleBinding**: Bind a Role to a subject (user, group, or ServiceAccount).\n\n**ServiceAccount**: An identity for Pods running inside the cluster. Workloads use ServiceAccounts (not human user credentials) to call the Kubernetes API or cloud APIs.\n\n```yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  namespace: production\n  name: pod-reader\nrules:\n- apiGroups: [\"\"]\n  resources: [\"pods\"]\n  verbs: [\"get\", \"watch\", \"list\"]\n```\n\n---\n\n## Helm\n\n**Helm** is the de facto package manager for Kubernetes. A **Chart** is a collection of templated Kubernetes manifests. A **Release** is a deployed instance of a Chart. Helm lets you version, share, and parameterize complex application deployments. **Helm 3** removed the server-side component (Tiller) that existed in Helm 2, making it more secure.\n\n```bash\nhelm repo add bitnami https://charts.bitnami.com/bitnami\nhelm install my-kafka bitnami/kafka --set replicaCount=3\n```\n\n---\n\n## Amazon EKS (Elastic Kubernetes Service)\n\n**EKS** (Elastic Kubernetes Service) is AWS's managed Kubernetes offering. AWS manages the control plane — the API server, etcd, and control-plane nodes are fully managed, highly available, and automatically patched. You manage the worker nodes (or use Fargate for fully serverless nodes).\n\n### EKS Control Plane\n\nWith EKS, the control plane runs in AWS-managed infrastructure across multiple AZs (Availability Zones). You interact with it via `kubectl` using credentials managed by **aws-auth** ConfigMap (legacy) or the newer **EKS Access Entries** API (GA as of 2024). AWS charges a per-cluster fee (~$0.10/hr) for the managed control plane.\n\n### EKS Node Groups\n\nWorker nodes run in your VPC (Virtual Private Cloud). Options:\n\n1. **Managed Node Groups**: AWS provisions and manages EC2 instances, handles AMI (Amazon Machine Image) updates, and drains nodes during upgrades. You define instance type, min/max/desired count, and labels/taints.\n2. **Self-managed Node Groups**: You manage the EC2 ASG (Auto Scaling Group) and AMI lifecycle entirely.\n3. **AWS Fargate**: Fully serverless — no node management at all. Each Pod runs in an isolated microVM. Defined by **Fargate Profiles** that match Pods by namespace and label selectors. Does not support DaemonSets, privileged containers, or HostNetwork.\n\n### AWS VPC CNI\n\nEKS uses the **AWS VPC CNI** plugin by default. Each Pod receives a real VPC IP address from the node's ENI (Elastic Network Interface). This enables native VPC routing, security group rules per Pod (**Security Groups for Pods**), and direct integration with VPC flow logs. The tradeoff is IP address exhaustion — each node can only host as many Pods as it has available IP addresses across its ENIs.\n\n### IAM Integration\n\n**IRSA** (IAM Roles for Service Accounts) is the standard way to grant AWS permissions to Pods without embedding credentials. It uses OIDC (OpenID Connect) federation: the cluster has an OIDC provider, a ServiceAccount is annotated with an IAM role ARN, and AWS STS (Security Token Service) issues short-lived credentials to matching Pods via a projected token volume.\n\n```yaml\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: s3-reader\n  namespace: data-pipeline\n  annotations:\n    eks.amazonaws.com/role-arn: arn:aws:iam::123456789:role/S3ReaderRole\n```\n\nNewer alternative: **EKS Pod Identity** (GA 2023), which simplifies IRSA by removing the need to manage OIDC trust policies manually.\n\n### EKS Add-ons\n\nEKS supports managed **add-ons** for core cluster components, with version lifecycle managed by AWS:\n- **CoreDNS**\n- **kube-proxy**\n- **Amazon VPC CNI**\n- **AWS EBS CSI Driver** — for dynamic EBS volume provisioning\n- **AWS EFS CSI Driver** — for ReadWriteMany EFS volumes\n- **AWS Load Balancer Controller** — provisions ALBs and NLBs from Ingress and Service objects\n\n### Cluster Autoscaler and Karpenter\n\n**Cluster Autoscaler** (CA) watches for unschedulable Pods and scales ASG-backed node groups up/down. It has known limitations: slow scale-up (polling interval), tight coupling to ASG configurations.\n\n**Karpenter** is a newer, AWS-native autoscaler that provisions individual EC2 instances directly (bypassing ASGs) based on the exact resource shape of pending Pods. It is faster (seconds vs minutes), more cost-efficient (right-sizes instances), and supports Spot instances natively via **NodePool** and **EC2NodeClass** resources.\n\n```yaml\napiVersion: karpenter.sh/v1beta1\nkind: NodePool\nmetadata:\n  name: default\nspec:\n  template:\n    spec:\n      requirements:\n      - key: karpenter.sh/capacity-type\n        operator: In\n        values: [\"spot\", \"on-demand\"]\n      - key: node.kubernetes.io/instance-type\n        operator: In\n        values: [\"m5.large\", \"m5.xlarge\", \"m6i.large\"]\n```\n\n### EKS Networking Deep Dive\n\n**ALB Ingress**: The **AWS Load Balancer Controller** translates Ingress objects into AWS ALBs (Application Load Balancers). Annotations control behavior: target type (`ip` vs `instance`), SSL policy, certificate ARN, WAF (Web Application Firewall) association.\n\n**NLB for Services**: Annotating a `LoadBalancer` Service with `service.beta.kubernetes.io/aws-load-balancer-type: \"external\"` and `nlb` provisions an NLB (Network Load Balancer) for TCP/UDP workloads at layer 4.\n\n**Private clusters**: EKS clusters can be fully private (no public API server endpoint), requiring VPN or Direct Connect access, or public+private. For CI/CD pipelines, private clusters often use **VPC endpoints** for ECR (Elastic Container Registry), S3, and the EKS API.\n\n### EKS Security Best Practices\n\n- Enable **envelope encryption** for Secrets using AWS KMS\n- Use **IRSA** or EKS Pod Identity — never mount IAM credentials as environment variables\n- Apply **Network Policies** (via Calico or Cilium) to restrict Pod-to-Pod traffic\n- Enable **EKS control plane logging** (audit, API, scheduler, controller manager) to CloudWatch\n- Use **Security Groups for Pods** for fine-grained network access to RDS, Elasticache, etc.\n- Restrict access to the Kubernetes API server via **CIDR allowlisting** on the public endpoint\n- Run **Amazon Inspector** or **Trivy** for container image vulnerability scanning\n- Use **OPA** (Open Policy Agent) / **Gatekeeper** or **Kyverno** for admission control policies\n\n### EKS Upgrades\n\nEKS supports N-2 Kubernetes minor versions. AWS provides a roughly 14-month support window per version before forcing an upgrade. Upgrade process:\n1. Update the control plane version via AWS console, CLI, or Terraform\n2. Update managed add-ons to compatible versions\n3. Update node groups (one at a time to minimize disruption)\n4. Test workloads for API deprecations using `pluto` or `kubectl-convert`\n\n---\n\n## Observability\n\n### Metrics\n\n**metrics-server** provides basic CPU/memory metrics used by HPA and `kubectl top`. For production observability, **Prometheus** (via the **kube-prometheus-stack** Helm chart) scrapes metrics from all cluster components and workloads. **Grafana** visualizes them. On EKS, **Amazon Managed Prometheus** (AMP) and **Amazon Managed Grafana** (AMG) offer managed alternatives.\n\n### Logging\n\nContainers write to stdout/stderr; the kubelet writes these to node-level log files. **Fluent Bit** or **Fluentd** runs as a DaemonSet, collects logs, and ships them to a backend (Elasticsearch, CloudWatch Logs, S3, Datadog). On EKS, the **AWS for Fluent Bit** image is pre-configured for CloudWatch.\n\n### Tracing\n\n**OpenTelemetry** (OTel) is the CNCF standard for distributed tracing and metrics collection. The **OpenTelemetry Operator** manages OTel Collectors in Kubernetes. Traces can be exported to **AWS X-Ray**, **Jaeger**, **Zipkin**, or **Tempo**.\n\n---\n\n## GitOps and CI/CD\n\n**GitOps** is the practice of using Git as the single source of truth for cluster state. Tools:\n- **Argo CD**: Watches a Git repo and syncs the cluster to match. Supports multi-cluster deployments, ApplicationSets, and a rich UI.\n- **Flux CD**: A CNCF project with a CLI-driven, controller-based approach.\n\nFor CI (Continuous Integration), common patterns on EKS: build images in GitHub Actions or AWS CodeBuild, push to ECR, update image tags in Git, and let Argo CD sync the change to the cluster.\n\n---\n\n## Advanced Topics\n\n### Custom Resource Definitions (CRDs)\n\nA **CRD** (Custom Resource Definition) extends the Kubernetes API with new object types. An **operator** is a controller that watches CRD instances and performs domain-specific automation (e.g., provisioning a database cluster, managing certificate renewal). The **Operator SDK** and **Kubebuilder** are popular frameworks for building operators.\n\n### Pod Disruption Budgets (PDBs)\n\nA **PDB** (Pod Disruption Budget) limits the number of Pods that can be simultaneously unavailable during voluntary disruptions (node drain, cluster upgrade). It is critical for HA — without a PDB, a node drain could kill all replicas of a Deployment.\n\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: my-app-pdb\nspec:\n  minAvailable: 2\n  selector:\n    matchLabels:\n      app: my-app\n```\n\n### Topology Spread Constraints\n\nIntroduced in K8s 1.18, **Topology Spread Constraints** give fine-grained control over how Pods are distributed across failure domains (zones, nodes). Prefer these over pod anti-affinity for zone spreading — they handle uneven cluster sizes gracefully.\n\n### Network Policies\n\n**NetworkPolicy** objects define ingress and egress rules for Pods. By default, all Pods can communicate freely. A zero-trust posture starts with a default-deny policy followed by explicit allow rules. Requires a CNI that supports NetworkPolicy (Calico, Cilium, AWS VPC CNI with Calico).\n\n### Service Mesh\n\nA **service mesh** like **Istio** or **Linkerd** adds a sidecar proxy (**Envoy** in Istio's case) to each Pod, enabling mTLS (mutual TLS), fine-grained traffic management (canary releases, retries, circuit breaking), and deep observability — without changing application code. On EKS, **AWS App Mesh** is the native option, though Istio and Linkerd are more commonly used in practice.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is Kubernetes and what core problem does it solve?",
+      "a": "Kubernetes is an open-source container orchestration platform that automates deployment, scaling, and lifecycle management of containerized workloads across a cluster. It solves the problem of managing dozens of services and hundreds of containers at scale by providing a declarative, self-healing control loop that continuously reconciles actual cluster state with the desired state you specify."
+    },
+    {
+      "id": 2,
+      "q": "What are the main components of the Kubernetes control plane and what does each do?",
+      "a": "The control plane consists of kube-apiserver (the single HTTPS entry point for all cluster operations), etcd (the distributed key-value store holding all cluster state), kube-scheduler (assigns Pods to nodes based on resources and constraints), kube-controller-manager (runs reconciliation loops for Deployments, ReplicaSets, Nodes, etc.), and cloud-controller-manager (integrates with cloud provider APIs for load balancers and storage)."
+    },
+    {
+      "id": 3,
+      "q": "What is etcd and why is it so critical to a Kubernetes cluster?",
+      "a": "etcd is a distributed, strongly consistent key-value store that holds the entire cluster state — every object, configuration, and status record lives in etcd. If etcd is lost without a backup, the cluster cannot be recovered, which makes regular etcd backups and HA etcd configurations essential in production environments."
+    },
+    {
+      "id": 4,
+      "q": "What does the kubelet do on a worker node?",
+      "a": "The kubelet is an agent that runs on every worker node and acts as the bridge between the control plane and the containers. It registers the node with the API server, watches for PodSpecs assigned to its node, instructs the container runtime to start or stop containers, and reports node and Pod health status back to the control plane."
+    },
+    {
+      "id": 5,
+      "q": "What is a Pod and why are bare Pods discouraged in production?",
+      "a": "A Pod is the smallest deployable unit in Kubernetes — a wrapper around one or more containers that share a network namespace and can share volumes. Bare Pods are discouraged because they are ephemeral and not automatically replaced if they fail or if the node they run on is evicted; you need a controller like a Deployment or StatefulSet to provide self-healing and desired-count management."
+    },
+    {
+      "id": 6,
+      "q": "How does a Deployment differ from a ReplicaSet?",
+      "a": "A ReplicaSet ensures a specified number of identical Pods are running using a label selector, but it has no concept of updates. A Deployment owns a ReplicaSet and adds declarative rolling update and rollback capabilities — when you change the Pod template, the Deployment creates a new ReplicaSet and gradually shifts traffic from old to new Pods according to the configured strategy."
+    },
+    {
+      "id": 7,
+      "q": "Explain the rolling update parameters maxUnavailable and maxSurge.",
+      "a": "maxUnavailable specifies how many Pods can be unavailable (below the desired count) during an update — it controls the minimum service capacity you maintain. maxSurge specifies how many extra Pods above the desired count can exist simultaneously — it controls the maximum over-provisioning during the transition. Setting both to 1 means one old Pod is killed and one new Pod is created at a time."
+    },
+    {
+      "id": 8,
+      "q": "When would you use a StatefulSet instead of a Deployment?",
+      "a": "Use a StatefulSet for workloads that require stable, persistent identity: each Pod gets a sticky name (e.g., kafka-0, kafka-1), an ordered startup and shutdown sequence, and its own dedicated PersistentVolumeClaim that survives Pod replacement. Typical use cases are databases, message brokers like Kafka, and any service that relies on stable network identity for clustering or leader election."
+    },
+    {
+      "id": 9,
+      "q": "What is a DaemonSet and what are typical use cases?",
+      "a": "A DaemonSet guarantees that exactly one Pod runs on every node (or a subset that matches a node selector). It is used for infrastructure-level per-node agents such as log collectors (Fluent Bit, Filebeat), monitoring agents (Datadog, node-exporter), and CNI or storage plugins that need to be present on every node."
+    },
+    {
+      "id": 10,
+      "q": "What is the difference between a ConfigMap and a Secret, and what is a key security concern with Secrets?",
+      "a": "A ConfigMap stores non-sensitive configuration data as key-value pairs or files. A Secret stores sensitive data (passwords, tokens, certs) in base64-encoded form. The key security concern is that Secrets are stored in etcd and are not encrypted at rest by default — enabling envelope encryption backed by a KMS provider is a critical hardening step for production clusters."
+    },
+    {
+      "id": 11,
+      "q": "What are Namespaces and how do ResourceQuota and LimitRange interact with them?",
+      "a": "A Namespace is a logical partition inside a cluster that provides name isolation — resources with the same name can exist in different Namespaces. ResourceQuota caps the total CPU, memory, and object count consumed by all workloads in a Namespace, while LimitRange sets default and maximum resource requests/limits for individual containers. Together they enforce multi-tenancy guardrails."
+    },
+    {
+      "id": 12,
+      "q": "Describe the Kubernetes networking model and what CNI plugins implement.",
+      "a": "Kubernetes requires a flat network where every Pod gets a unique cluster-routable IP, and all Pods can communicate with each other without NAT. CNI (Container Network Interface) plugins implement this model by configuring network interfaces and routing on each node. Examples include AWS VPC CNI (assigns real VPC IPs), Calico (policy-rich), and Cilium (eBPF-based, high performance)."
+    },
+    {
+      "id": 13,
+      "q": "What are the four Service types in Kubernetes and when would you use each?",
+      "a": "ClusterIP (default) exposes the Service only inside the cluster — use it for internal microservice communication. NodePort exposes the Service on a static port on every node — useful for simple external access or testing. LoadBalancer provisions a cloud load balancer — the standard way to expose a Service externally in cloud environments. ExternalName maps a Service to an external DNS name via CNAME — useful for referencing external databases or third-party services."
+    },
+    {
+      "id": 14,
+      "q": "What is the difference between a Service and an Ingress?",
+      "a": "A Service provides stable L4 (TCP/UDP) access to a set of Pods, typically within the cluster or via a raw load balancer. An Ingress operates at L7 (HTTP/HTTPS) and defines host-based and path-based routing rules to route external traffic to different backend Services through a single entry point. An Ingress requires an Ingress Controller running in the cluster to actually implement those rules."
+    },
+    {
+      "id": 15,
+      "q": "How does CoreDNS provide service discovery in Kubernetes?",
+      "a": "CoreDNS runs as a Deployment inside the cluster and serves DNS for the cluster's internal domain. Every Service gets a DNS A record in the form <service>.<namespace>.svc.cluster.local, and Pods can resolve other Pods or Services using these names. When a Pod does a DNS lookup for another Service, CoreDNS resolves it to the Service's ClusterIP, which kube-proxy then routes to a backing Pod."
+    },
+    {
+      "id": 16,
+      "q": "What is the difference between a PersistentVolume (PV) and a PersistentVolumeClaim (PVC)?",
+      "a": "A PV is a piece of provisioned storage in the cluster — it represents the actual disk (cloud EBS volume, NFS mount, etc.) and its capacity, access modes, and reclaim policy. A PVC is a user's request for storage — it specifies desired size and access mode, and Kubernetes binds it to a matching PV. This separation decouples how storage is provisioned (ops concern) from how it is consumed (developer concern)."
+    },
+    {
+      "id": 17,
+      "q": "How does dynamic volume provisioning with StorageClasses work?",
+      "a": "A StorageClass defines a provisioner (e.g., ebs.csi.aws.com) and parameters (volume type, IOPS, encryption). When a PVC references a StorageClass, the provisioner automatically creates the underlying storage resource and binds a PV to the PVC — no manual PV pre-creation required. This enables on-demand storage allocation and is the standard pattern for stateful workloads on EKS."
+    },
+    {
+      "id": 18,
+      "q": "What are the three PVC access modes and which one typically requires a networked filesystem?",
+      "a": "ReadWriteOnce (RWO) allows a single node to mount the volume for read-write access. ReadOnlyMany (ROX) allows multiple nodes to mount the volume read-only. ReadWriteMany (RWX) allows multiple nodes to mount the volume for read-write, which requires a networked filesystem like NFS or AWS EFS — block storage like EBS only supports RWO."
+    },
+    {
+      "id": 19,
+      "q": "What is the difference between resource requests and resource limits in Kubernetes?",
+      "a": "A request is the amount of CPU or memory the scheduler uses to find a node with sufficient available capacity — the node must have at least the requested amount free. A limit is the hard ceiling; a container that exceeds its CPU limit is throttled, while a container that exceeds its memory limit is OOMKilled. Setting requests without limits allows noisy-neighbor issues; setting them equal (Guaranteed QoS) provides predictable performance."
+    },
+    {
+      "id": 20,
+      "q": "What are the three QoS classes in Kubernetes and how are they determined?",
+      "a": "Guaranteed means all containers in the Pod have requests equal to limits for both CPU and memory — these Pods have the highest eviction priority. Burstable means at least one container has a request lower than its limit — medium priority. BestEffort means no containers have any requests or limits set — these are the first to be evicted under node memory pressure."
+    },
+    {
+      "id": 21,
+      "q": "How do taints and tolerations work together, and what is a common production use case?",
+      "a": "A taint is applied to a node and repels all Pods that do not explicitly tolerate it. A toleration in a Pod spec declares that the Pod can be scheduled onto tainted nodes. A common use case is dedicating GPU nodes to ML workloads: taint GPU nodes with nvidia.com/gpu=present:NoSchedule so that only Pods with the matching toleration (GPU workloads) land there, preventing general-purpose workloads from consuming expensive GPU instances."
+    },
+    {
+      "id": 22,
+      "q": "What is the difference between node affinity and pod anti-affinity, and when would you use each?",
+      "a": "Node affinity expresses requirements or preferences about which nodes (based on node labels) a Pod can run on — use it to target specific instance types or availability zones. Pod anti-affinity expresses that a Pod should not be scheduled near other Pods matching a label selector — use it to spread replicas of the same Deployment across nodes or zones for high availability."
+    },
+    {
+      "id": 23,
+      "q": "What are Topology Spread Constraints and why are they preferred over pod anti-affinity for zone spreading?",
+      "a": "Topology Spread Constraints specify how Pods should be distributed across topology domains (zones, nodes) by setting a maxSkew (maximum allowed imbalance). They are preferred over pod anti-affinity for zone spreading because they handle uneven cluster sizes gracefully — anti-affinity hard rules can make Pods unschedulable if one zone runs out of nodes, while spread constraints allow some skew rather than blocking scheduling entirely."
+    },
+    {
+      "id": 24,
+      "q": "How does the Horizontal Pod Autoscaler (HPA) work and what does it require?",
+      "a": "The HPA watches a target workload (Deployment, StatefulSet) and periodically queries a metrics source — metrics-server for CPU/memory, or Prometheus Adapter for custom metrics. When observed utilization exceeds or drops below configured thresholds, the HPA adjusts the replica count. It requires metrics-server (or an equivalent) to be installed in the cluster, and the target Pods must have resource requests defined for CPU/memory scaling to function correctly."
+    },
+    {
+      "id": 25,
+      "q": "What are the three probe types (liveness, readiness, startup) and what action does each failure trigger?",
+      "a": "A failed liveness probe causes Kubernetes to restart the container — use it to detect deadlocks or unrecoverable states. A failed readiness probe removes the Pod from the Service's endpoints, stopping it from receiving traffic without restarting — use it for temporary unreadiness like cache warming. A startup probe disables liveness and readiness probes until it succeeds, preventing premature kills during slow application startup."
+    },
+    {
+      "id": 26,
+      "q": "What are the core components of Kubernetes RBAC and how do they relate?",
+      "a": "A Role (or ClusterRole) defines a set of permissions — which verbs (get, list, create, delete) are allowed on which API resources. A RoleBinding (or ClusterRoleBinding) grants those permissions to a subject: a User, Group, or ServiceAccount. ClusterRole/ClusterRoleBinding operate cluster-wide, while Role/RoleBinding are namespace-scoped."
+    },
+    {
+      "id": 27,
+      "q": "What is a ServiceAccount in Kubernetes and why should Pods use them instead of human credentials?",
+      "a": "A ServiceAccount is a namespaced identity object for Pods running inside the cluster. Kubernetes automatically mounts a ServiceAccount token into Pods, which they use to authenticate to the API server or cloud APIs. Using ServiceAccounts instead of human credentials follows the principle of least privilege — each workload gets its own identity with only the permissions it needs, and credentials are short-lived and managed by Kubernetes."
+    },
+    {
+      "id": 28,
+      "q": "What is Helm and what problem does it solve over raw Kubernetes manifests?",
+      "a": "Helm is a package manager for Kubernetes that bundles templated manifests into a Chart. It solves the problem of managing complex multi-resource deployments by allowing parameterized configurations, versioned releases, and one-command installs and upgrades. Helm 3 removed the server-side Tiller component, making it significantly more secure than Helm 2 by using the user's own RBAC permissions."
+    },
+    {
+      "id": 29,
+      "q": "What does AWS manage and what do you manage with EKS?",
+      "a": "AWS manages the entire Kubernetes control plane — the API server, etcd, controller manager, scheduler, and the underlying infrastructure they run on, including HA across availability zones and automatic patching. You are responsible for worker nodes (EC2 instances or Fargate), node operating system security, application deployments, cluster add-ons version management, networking configuration, and IAM/RBAC access controls."
+    },
+    {
+      "id": 30,
+      "q": "What are the three worker node options in EKS and what are the key tradeoffs?",
+      "a": "Managed Node Groups have AWS provision and manage EC2 instances, handle AMI updates, and drain nodes during upgrades — the easiest option with moderate control. Self-managed Node Groups give you full control over the ASG and AMI lifecycle but require manual management. Fargate is fully serverless with no node management, but it does not support DaemonSets, privileged containers, or HostNetwork, and has higher per-vCPU cost compared to EC2."
+    },
+    {
+      "id": 31,
+      "q": "What is the AWS VPC CNI plugin and what is its key limitation?",
+      "a": "The AWS VPC CNI assigns real VPC IP addresses to Pods directly from the node's ENIs (Elastic Network Interfaces), enabling native VPC routing and Security Groups for Pods. The key limitation is IP address exhaustion — each node can only host as many Pods as it has available secondary IP slots across its ENIs, which is bounded by the instance type's ENI limit and the subnet's available IP space."
+    },
+    {
+      "id": 32,
+      "q": "What is IRSA and how does it work?",
+      "a": "IRSA (IAM Roles for Service Accounts) lets Pods assume AWS IAM roles without embedding static credentials. The EKS cluster has an OIDC (OpenID Connect) identity provider; a ServiceAccount is annotated with an IAM role ARN. When a Pod starts, a projected token volume is mounted. The AWS SDK in the Pod exchanges this token with AWS STS (Security Token Service) for short-lived IAM credentials scoped to the annotated role."
+    },
+    {
+      "id": 33,
+      "q": "How does EKS Pod Identity differ from IRSA?",
+      "a": "EKS Pod Identity (GA 2023) achieves the same goal as IRSA — giving Pods AWS credentials — but simplifies the setup. With IRSA you must configure an OIDC trust policy on each IAM role, one per cluster. EKS Pod Identity uses an agent DaemonSet and a central association API, eliminating OIDC trust policy management and making role associations portable across clusters."
+    },
+    {
+      "id": 34,
+      "q": "What is the AWS Load Balancer Controller and what does it provision?",
+      "a": "The AWS Load Balancer Controller is a Kubernetes controller that watches Ingress and Service objects and provisions AWS load balancers in response. For Ingress objects it creates ALBs (Application Load Balancers) with path-based and host-based routing; for LoadBalancer-type Services it provisions NLBs (Network Load Balancers). It replaces the in-tree AWS cloud provider load balancer logic and supports modern features like IP target mode, WAF integration, and SSL policy configuration via annotations."
+    },
+    {
+      "id": 35,
+      "q": "Compare Cluster Autoscaler and Karpenter for EKS node scaling.",
+      "a": "Cluster Autoscaler scales existing ASG-backed node groups by adjusting desired capacity, which makes it slow (polling-based, minutes to provision) and tightly coupled to pre-defined ASG configurations. Karpenter provisions individual EC2 instances directly in response to pending Pods, choosing the optimal instance type for the Pod's exact resource shape — it is faster (seconds), more cost-efficient, and natively integrates Spot instance interruption handling and bin-packing."
+    },
+    {
+      "id": 36,
+      "q": "How does Karpenter select instance types for a pending Pod?",
+      "a": "Karpenter evaluates the pending Pod's resource requests, node selectors, tolerations, and affinity requirements against a NodePool that defines allowed instance families and capacity types (Spot or on-demand). It scores candidate instance types by cost and bin-packing efficiency, then calls the EC2 API to launch the best-fit instance. If the Pod needs a GPU or specific architecture, those constraints filter the candidate set automatically."
+    },
+    {
+      "id": 37,
+      "q": "What are EKS managed add-ons and why do they matter for cluster lifecycle management?",
+      "a": "EKS managed add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI Driver, etc.) let AWS manage the version, patching, and configuration of core cluster components. AWS validates add-on versions against the cluster's Kubernetes version and can push security patches automatically. They matter because manually managing these components is error-prone during cluster upgrades — mismatched add-on versions are a common source of upgrade failures."
+    },
+    {
+      "id": 38,
+      "q": "What is the process for upgrading an EKS cluster, and what tool helps identify API deprecations?",
+      "a": "The upgrade sequence is: (1) upgrade the control plane to the target version via AWS console, CLI, or Terraform; (2) upgrade managed add-ons to compatible versions; (3) update node groups one at a time to let Kubernetes drain and replace nodes. Before upgrading, use tools like pluto or kubectl-convert to scan manifests for deprecated or removed API versions — skipping this step is the most common cause of post-upgrade application breakage."
+    },
+    {
+      "id": 39,
+      "q": "How do you enable encryption of Kubernetes Secrets at rest in EKS?",
+      "a": "Enable envelope encryption when creating or updating the EKS cluster, providing an AWS KMS (Key Management Service) key ARN. Kubernetes uses the AWS KMS provider to encrypt the data encryption key, which in turn encrypts the Secret values stored in etcd. This protects against an attacker who gains direct access to etcd backups or snapshots, since the data is unreadable without the KMS key."
+    },
+    {
+      "id": 40,
+      "q": "What is a Pod Disruption Budget (PDB) and why is it essential for high-availability workloads?",
+      "a": "A PDB sets a minimum number of available replicas (minAvailable) or a maximum number of unavailable replicas (maxUnavailable) for a set of Pods during voluntary disruptions such as node drains or cluster upgrades. Without a PDB, draining a node during a cluster upgrade could simultaneously kill all replicas of a critical Deployment, causing full service outage. Kubernetes will refuse to drain a node if doing so would violate the PDB."
+    },
+    {
+      "id": 41,
+      "q": "What is a CRD and how does it extend Kubernetes?",
+      "a": "A CRD (Custom Resource Definition) adds new object types to the Kubernetes API, giving them first-class storage in etcd and full support for kubectl, RBAC, and watch operations. An operator — a custom controller that watches CRD instances — performs domain-specific automation when those objects are created, updated, or deleted. This pattern is used to build self-service platforms for databases, certificate management, ML pipelines, and more."
+    },
+    {
+      "id": 42,
+      "q": "What is a Network Policy and what is a zero-trust approach to applying them?",
+      "a": "A NetworkPolicy object defines ingress and egress rules for a set of Pods selected by label, controlling which sources can connect to them and which destinations they can reach. By default Kubernetes allows all Pod-to-Pod communication. A zero-trust approach applies a default-deny policy to every Namespace, blocking all traffic, then adds explicit allow rules only for required communication paths — this limits the blast radius of a compromised Pod."
+    },
+    {
+      "id": 43,
+      "q": "What is a service mesh and what capabilities does it add without changing application code?",
+      "a": "A service mesh injects a sidecar proxy (typically Envoy) alongside each application container, intercepting all inbound and outbound traffic. It adds mutual TLS (mTLS) for service-to-service encryption and authentication, fine-grained traffic management (retries, circuit breaking, canary routing, weighted traffic splits), and deep per-request observability (latency histograms, error rates, distributed traces) — all without requiring application code changes."
+    },
+    {
+      "id": 44,
+      "q": "What is GitOps and how does Argo CD implement it on EKS?",
+      "a": "GitOps is the practice of using Git as the single source of truth for cluster state — any change to infrastructure or application manifests goes through a Git pull request. Argo CD watches a Git repository and continuously compares its contents to the live cluster state, automatically syncing differences or alerting on drift. On EKS, Argo CD uses IRSA or a ServiceAccount to apply changes, and supports multi-cluster deployments from a single Argo CD instance."
+    },
+    {
+      "id": 45,
+      "q": "How does the metrics-server differ from Prometheus in a Kubernetes observability stack?",
+      "a": "metrics-server provides a lightweight, real-time in-memory snapshot of current CPU and memory usage, consumed by HPA and kubectl top — it has no historical storage. Prometheus scrapes and stores a full time-series database of metrics from cluster components and application endpoints, supports complex queries and alerting via PromQL (Prometheus Query Language), and integrates with Grafana for dashboards. In production you need both: metrics-server for autoscaling and Prometheus for observability."
+    },
+    {
+      "id": 46,
+      "q": "What role does Fluent Bit play in EKS logging, and how is it typically deployed?",
+      "a": "Fluent Bit is a lightweight log processor and forwarder deployed as a DaemonSet so that one instance runs on every node. It tails container log files written by the kubelet, enriches them with Kubernetes metadata (Pod name, namespace, labels), and ships them to a backend like CloudWatch Logs, S3, Elasticsearch, or Datadog. The AWS for Fluent Bit image comes pre-configured with AWS-specific output plugins for CloudWatch and Kinesis."
+    },
+    {
+      "id": 47,
+      "q": "What is OpenTelemetry and how is it used in a Kubernetes environment?",
+      "a": "OpenTelemetry (OTel) is the CNCF standard for collecting and exporting telemetry data — traces, metrics, and logs — in a vendor-neutral way. In Kubernetes it is deployed as a collector (the OpenTelemetry Collector) that receives data from instrumented applications, processes it, and exports it to multiple backends simultaneously (Jaeger, Prometheus, AWS X-Ray, Datadog). The OpenTelemetry Operator manages collector deployments and can auto-instrument workloads via injection."
+    },
+    {
+      "id": 48,
+      "q": "What is OPA/Gatekeeper and what types of policies can it enforce in Kubernetes?",
+      "a": "OPA (Open Policy Agent) Gatekeeper is an admission controller that evaluates policy rules written in Rego before objects are persisted to the cluster. It enforces policies such as requiring all containers to have resource limits, blocking privileged containers, mandating specific labels, requiring images to come from approved registries, and preventing HostPath mounts. Policies are defined as ConstraintTemplate CRDs, making them first-class Kubernetes objects manageable through GitOps."
+    },
+    {
+      "id": 49,
+      "q": "How do init containers differ from regular containers in a Pod?",
+      "a": "Init containers run to completion sequentially before any regular containers start. They share the same volumes as regular containers but run with a separate image and configuration. Common uses include: waiting for a database to be ready before starting the application, migrating database schemas, pre-populating a shared volume with configuration files, or cloning a Git repository. If any init container fails, Kubernetes restarts the Pod according to its restartPolicy."
+    },
+    {
+      "id": 50,
+      "q": "What is the difference between an emptyDir and a hostPath volume, and what are the risks of hostPath?",
+      "a": "An emptyDir is a scratch volume created fresh when the Pod starts and deleted when the Pod is removed — it is safe for temporary data shared between containers. A hostPath mounts a directory from the node's filesystem into the Pod, which persists after Pod deletion. hostPath is risky because it breaks Pod portability (data is node-local), can expose sensitive host directories, and violates security policies — it should be avoided in multi-tenant clusters."
+    },
+    {
+      "id": 51,
+      "q": "What happens during a node drain and how does it interact with PodDisruptionBudgets?",
+      "a": "kubectl drain cordons the node (marks it as unschedulable so no new Pods are assigned to it), then evicts all Pods one by one. For each eviction, the API server checks the relevant PDB — if evicting the Pod would violate the minAvailable or maxUnavailable constraint, the eviction is rejected and drain waits or fails. This ensures that cluster upgrades and node maintenance do not reduce an application below its minimum required capacity."
+    },
+    {
+      "id": 52,
+      "q": "What is the role of kube-proxy on each node and what modes can it operate in?",
+      "a": "kube-proxy maintains network rules on each node to implement Service-level load balancing — it ensures that traffic sent to a Service's ClusterIP is forwarded to one of the backing Pods. It can operate in iptables mode (default, uses netfilter rules), IPVS mode (uses Linux Virtual Server for better scalability at thousands of Services), or in some CNIs (like Cilium) kube-proxy is replaced entirely with eBPF-based routing."
+    },
+    {
+      "id": 53,
+      "q": "How do labels and annotations differ in Kubernetes, and what are best practices for each?",
+      "a": "Labels are key-value pairs used for identification and selection — controllers, Services, and NetworkPolicies use label selectors to determine which objects they manage. Annotations are also key-value pairs but are not used for selection; they store arbitrary metadata like deployment tool versions, monitoring configuration hints, or runbook URLs. Labels should be kept to meaningful, queryable identifiers; annotations can hold richer, tool-specific data without affecting object behavior."
+    },
+    {
+      "id": 54,
+      "q": "What is the Security Groups for Pods feature in EKS and when is it valuable?",
+      "a": "Security Groups for Pods assigns AWS VPC Security Groups directly to individual Pods rather than to the entire node. This allows you to apply fine-grained inbound/outbound rules — for example, allowing only specific Pods to connect to an RDS database or Elasticache cluster on specific ports — without opening access at the node level. It requires a compatible instance type (Nitro-based) and the VPC CNI's node-local policy mode."
+    },
+    {
+      "id": 55,
+      "q": "What is the difference between a ClusterRole and a Role in RBAC, and when would you use a ClusterRoleBinding with a Role?",
+      "a": "A Role is namespace-scoped — its permissions apply only to resources in the same Namespace. A ClusterRole is cluster-wide and can also grant access to non-namespaced resources (nodes, PersistentVolumes, Namespaces). A ClusterRoleBinding grants a ClusterRole to a subject cluster-wide. However, you can also use a RoleBinding to bind a ClusterRole within a specific Namespace — this is a common pattern for reusing standard permission sets (like a read-only viewer role) across Namespaces without duplicating Role objects."
+    },
+    {
+      "id": 56,
+      "q": "What are Fargate Profiles in EKS and what workloads are not suitable for Fargate?",
+      "a": "A Fargate Profile defines the Namespaces and label selectors that qualify a Pod to run on Fargate — matched Pods are automatically scheduled onto dedicated, isolated microVMs without you managing any EC2 nodes. Workloads not suitable for Fargate include: DaemonSets (not supported), anything requiring privileged containers or host-level access, workloads needing HostPath volumes, and long-running stateful workloads that need ReadWriteOnce EBS volumes (Fargate supports EFS but not EBS)."
+    },
+    {
+      "id": 57,
+      "q": "How does EKS control plane logging work and what log types are available?",
+      "a": "EKS can publish control plane component logs to CloudWatch Logs for a per-cluster log group. The available log types are: api (API server request/response logs), audit (security-relevant API server audit trail), authenticator (authentication webhook logs), controllerManager (controller loop logs), and scheduler (scheduling decisions). Audit logs are the most valuable for security investigations and compliance; they are not enabled by default and should be turned on in all production clusters."
+    },
+    {
+      "id": 58,
+      "q": "What is the purpose of the startupProbe and how does it differ in behavior from livenessProbe?",
+      "a": "The startupProbe is checked first, before liveness or readiness probes are activated. While the startupProbe has not yet succeeded, Kubernetes will not restart the container for failing a liveness check. This prevents the liveness probe from killing a slow-starting container that needs 60–120 seconds to initialize. Once the startupProbe succeeds, the liveness and readiness probes take over. The liveness probe, by contrast, runs throughout the container's life and triggers restarts on failure."
+    },
+    {
+      "id": 59,
+      "q": "What is the Operator pattern and what makes it more powerful than a simple Helm chart?",
+      "a": "The Operator pattern combines a CRD (which defines a new resource type representing a complex application) with a custom controller (which watches that CRD and performs multi-step, domain-aware operations). Unlike a Helm chart that only manages initial deployment, an Operator can react to runtime events: automatically failing over a database, scaling a Kafka cluster when a partition count changes, or rotating certificates before they expire. The logic encodes deep operational knowledge that no static template can capture."
+    },
+    {
+      "id": 60,
+      "q": "At the Staff Engineer level, how would you design a multi-tenant EKS platform that provides isolation, cost visibility, and self-service for product teams?",
+      "a": "Use Namespace-per-team with ResourceQuota and LimitRange to enforce resource ceilings and defaults, preventing noisy neighbors. Apply RBAC ClusterRoles bound per-Namespace so each team has autonomy within their space. Use Karpenter with team-specific NodePools and taints to bin-pack workloads and attribute node costs. Tag AWS resources (nodes, load balancers, EBS volumes) with team labels for cost allocation in AWS Cost Explorer. Enforce organizational policy (required labels, image registry restrictions, no privileged containers) via Gatekeeper ConstraintTemplates managed in a central GitOps repo. Provide teams a self-service Helm chart wrapper or internal developer platform (Backstage, Port) that abstracts the remaining K8s complexity."
+    }
+  ]
+}

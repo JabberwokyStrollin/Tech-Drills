@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Tech Drills</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;700;800&display=swap');
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #12121a;
+  --card: #1a1a26;
+  --border: #2a2a40;
+  --accent: #7c6dfa;
+  --accent2: #fa6d8a;
+  --text: #e8e8f0;
+  --muted: #6b6b80;
+  --green: #4ade80;
+  --yellow: #facc15;
+  --red: #f87171;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Syne', sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 16px 48px;
+}
+
+/* ── HEADER ── */
+header {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0 24px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+
+.logo {
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.streak-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  color: var(--yellow);
+  background: rgba(250,204,21,0.08);
+  padding: 5px 12px;
+  border-radius: 20px;
+  border: 1px solid rgba(250,204,21,0.2);
+}
+
+/* ── FILTER BAR ── */
+.filter-bar {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+  align-items: center;
+}
+
+.filter-input {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-family: 'Syne', sans-serif;
+  font-size: 0.82rem;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s;
+}
+.filter-input::placeholder { color: var(--muted); }
+.filter-input:focus { border-color: var(--accent); }
+
+.filter-btn {
+  font-family: 'Syne', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.filter-btn:hover { border-color: var(--accent); color: var(--accent); }
+.filter-btn.active {
+  background: linear-gradient(135deg, var(--accent), #9c6dfa);
+  border-color: transparent;
+  color: #fff;
+}
+
+.filter-clear {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px 8px;
+  display: none;
+}
+.filter-clear.visible { display: block; }
+.filter-clear:hover { color: var(--accent2); }
+
+/* ── TOPIC GRID ── */
+.section-label {
+  width: 100%;
+  max-width: 680px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.62rem;
+  color: var(--muted);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.topic-grid {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+
+.pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  user-select: none;
+  position: relative;
+}
+.pill:hover { border-color: #3a3a58; color: var(--text); }
+.pill.active { color: #0a0a0f; font-weight: 700; border-color: transparent; }
+.pill.highlighted:not(.active) {
+  border-color: rgba(124,109,250,0.4);
+  color: var(--text);
+  background: rgba(124,109,250,0.08);
+}
+.pill.dimmed { opacity: 0.3; }
+
+.pill-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent2);
+  margin-right: 5px;
+  vertical-align: middle;
+  position: relative;
+  top: -1px;
+  display: none;
+}
+.pill.highlighted .pill-dot { display: inline-block; }
+
+/* ── LOADING STATE ── */
+#loadingState {
+  width: 100%;
+  max-width: 680px;
+  text-align: center;
+  padding: 60px 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* ── MAIN CONTENT ── */
+#mainContent { width: 100%; max-width: 680px; display: none; }
+
+/* ── TAB BAR ── */
+.tab-bar {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.tab-btn {
+  flex: 1;
+  font-family: 'Syne', sans-serif;
+  font-size: 0.84rem;
+  font-weight: 700;
+  padding: 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.tab-btn.active {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+/* ── OVERVIEW PANEL ── */
+#overviewPanel { display: none; }
+#overviewPanel.visible { display: block; }
+
+.overview-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 28px;
+}
+
+.overview-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  margin-bottom: 20px;
+}
+
+/* Markdown rendered content */
+.overview-body h2 {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 5px;
+  margin: 24px 0 10px;
+}
+.overview-body h2:first-child { margin-top: 0; }
+
+.overview-body h3 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 16px 0 6px;
+}
+
+.overview-body p {
+  font-size: 0.87rem;
+  line-height: 1.75;
+  color: #c0c0d4;
+  margin-bottom: 10px;
+}
+
+.overview-body strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.overview-body ul, .overview-body ol {
+  padding-left: 16px;
+  margin-bottom: 10px;
+}
+
+.overview-body li {
+  font-size: 0.87rem;
+  line-height: 1.7;
+  color: #c0c0d4;
+  margin-bottom: 3px;
+  list-style: none;
+  padding-left: 12px;
+  position: relative;
+}
+.overview-body li::before {
+  content: '›';
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.overview-body code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  background: rgba(124,109,250,0.12);
+  border: 1px solid rgba(124,109,250,0.2);
+  border-radius: 4px;
+  padding: 1px 6px;
+  color: #d0c8ff;
+}
+
+.overview-body pre {
+  background: rgba(124,109,250,0.07);
+  border: 1px solid rgba(124,109,250,0.15);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 10px 0;
+  overflow-x: auto;
+}
+
+.overview-body pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: #d0c8ff;
+}
+
+.overview-body blockquote {
+  border-left: 3px solid var(--yellow);
+  background: rgba(250,204,21,0.06);
+  border-radius: 0 6px 6px 0;
+  padding: 8px 14px;
+  margin: 10px 0;
+  font-size: 0.84rem;
+  color: #d0c898;
+}
+
+/* ── FLASHCARD PANEL ── */
+#flashcardPanel { display: none; }
+#flashcardPanel.visible { display: block; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 28px 24px 24px;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.topic-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.card-counter {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+#questionText {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.55;
+  color: var(--text);
+  min-height: 60px;
+}
+
+#answerBox {
+  font-size: 0.88rem;
+  line-height: 1.7;
+  color: #c0c0d4;
+  background: rgba(124,109,250,0.07);
+  border: 1px solid rgba(124,109,250,0.2);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: none;
+}
+#answerBox.visible { display: block; }
+
+#answerBox code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  background: rgba(124,109,250,0.15);
+  border-radius: 3px;
+  padding: 1px 5px;
+  color: #d0c8ff;
+}
+
+/* ── BUTTONS ── */
+.btn-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn {
+  font-family: 'Syne', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  padding: 13px;
+  border-radius: 11px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.15s;
+  width: 100%;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), #9c6dfa);
+  color: #fff;
+}
+.btn-primary:hover { opacity: 0.88; transform: translateY(-1px); }
+.btn-primary:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
+
+.btn-secondary {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+.btn-secondary:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.feedback-row {
+  display: none;
+  gap: 8px;
+}
+.feedback-row.visible { display: flex; }
+
+.btn-correct {
+  background: rgba(74,222,128,0.1);
+  color: var(--green);
+  border: 1px solid rgba(74,222,128,0.25);
+  flex: 1;
+}
+.btn-correct:hover { background: rgba(74,222,128,0.18); }
+
+.btn-wrong {
+  background: rgba(248,113,113,0.1);
+  color: var(--red);
+  border: 1px solid rgba(248,113,113,0.25);
+  flex: 1;
+}
+.btn-wrong:hover { background: rgba(248,113,113,0.18); }
+
+/* ── SCORE BAR ── */
+.score-bar {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.score-item {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+}
+
+.score-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.score-lbl {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.58rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-top: 2px;
+}
+
+/* ── PROGRESS BAR ── */
+.progress-wrap {
+  width: 100%;
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: width 0.3s ease;
+}
+
+/* ── ERROR ── */
+.error-banner {
+  background: rgba(248,113,113,0.1);
+  border: 1px solid rgba(248,113,113,0.25);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 0.82rem;
+  color: var(--red);
+  margin-bottom: 16px;
+  display: none;
+}
+.error-banner.visible { display: block; }
+
+/* ── LOADING DOTS ── */
+.dots::after {
+  content: '';
+  animation: dotanim 1.2s infinite;
+}
+@keyframes dotanim {
+  0%   { content: '.'; }
+  33%  { content: '..'; }
+  66%  { content: '...'; }
+  100% { content: ''; }
+}
+
+/* ── RESPONSIVE ── */
+@media (max-width: 480px) {
+  .filter-bar { flex-wrap: wrap; }
+  .filter-input { min-width: 0; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">⚡ Tech Drills</div>
+  <div class="header-right">
+    <span class="streak-badge" id="streakBadge">🔥 0 streak</span>
+  </div>
+</header>
+
+<!-- Filter bar -->
+<div class="filter-bar">
+  <input
+    class="filter-input"
+    id="filterInput"
+    type="text"
+    placeholder="Filter by company + role (e.g. Kaseya, Staff Engineer)"
+    oninput="onFilterInput()"
+    onkeydown="if(event.key==='Enter') applyFilter()"
+  />
+  <button class="filter-btn" id="filterBtn" onclick="applyFilter()">Filter</button>
+  <button class="filter-clear" id="filterClear" onclick="clearFilter()">✕ clear</button>
+</div>
+
+<!-- Topic pills -->
+<div class="section-label" id="topicLabel">Topics</div>
+<div class="topic-grid" id="topicGrid"></div>
+
+<!-- Loading state -->
+<div id="loadingState"><span class="dots">Loading topics</span></div>
+
+<!-- Error banner -->
+<div class="error-banner" id="errorBanner"></div>
+
+<!-- Main content (shown after topic selected) -->
+<div id="mainContent">
+  <div class="tab-bar">
+    <button class="tab-btn active" id="tabOverview" onclick="switchTab('overview')">📖 Overview</button>
+    <button class="tab-btn" id="tabFlashcard" onclick="switchTab('flashcard')">⚡ Flashcards</button>
+  </div>
+
+  <!-- Overview -->
+  <div id="overviewPanel">
+    <div class="overview-card">
+      <div class="overview-title" id="overviewTitle"></div>
+      <div class="overview-body" id="overviewBody"></div>
+    </div>
+  </div>
+
+  <!-- Flashcards -->
+  <div id="flashcardPanel">
+    <div class="progress-wrap">
+      <div class="progress-fill" id="progressFill" style="width:0%"></div>
+    </div>
+    <div class="card">
+      <div class="card-meta">
+        <span class="topic-badge" id="topicBadge"></span>
+        <span class="card-counter" id="cardCounter"></span>
+      </div>
+      <div id="questionText">Tap "New Card" to begin.</div>
+      <div id="answerBox"></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="nextBtn" onclick="nextCard()">New Card</button>
+      <button class="btn btn-secondary" id="revealBtn" onclick="revealAnswer()" style="display:none">Reveal Answer</button>
+      <div class="feedback-row" id="feedbackRow">
+        <button class="btn btn-correct" onclick="recordResult(true)">✓ Got it</button>
+        <button class="btn btn-wrong" onclick="recordResult(false)">✗ Missed it</button>
+      </div>
+    </div>
+    <div class="score-bar">
+      <div class="score-item">
+        <div class="score-num" id="scoreCorrect">0</div>
+        <div class="score-lbl">Correct</div>
+      </div>
+      <div class="score-item">
+        <div class="score-num" id="scoreTotal">0</div>
+        <div class="score-lbl">Total</div>
+      </div>
+      <div class="score-item">
+        <div class="score-num" id="scoreAccuracy">—</div>
+        <div class="score-lbl">Accuracy</div>
+      </div>
+      <div class="score-item">
+        <div class="score-num" id="scoreRemaining">—</div>
+        <div class="score-lbl">Remaining</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── STATE ──────────────────────────────────────────────────────────────────
+let allTopics = [];          // raw loaded topic data
+let filteredIds = null;      // null = no filter; array = filtered set
+let selectedTopic = null;    // currently selected topic object
+let activeTab = 'overview';
+let deck = [];               // shuffled card indices for current topic
+let deckPos = 0;             // position in deck
+let score = { correct: 0, total: 0 };
+let streak = 0;
+let revealed = false;
+
+// ── BOOT ──────────────────────────────────────────────────────────────────
+async function boot() {
+  try {
+    const manifestRes = await fetch('topics.json');
+    if (!manifestRes.ok) throw new Error('Could not load topics.json');
+    const topicIds = await manifestRes.json();
+
+    const results = await Promise.allSettled(
+      topicIds.map(id => fetch(`topics/${id}.json`).then(r => {
+        if (!r.ok) throw new Error(`Failed to load ${id}.json`);
+        return r.json();
+      }))
+    );
+
+    allTopics = [];
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') {
+        allTopics.push(r.value);
+      } else {
+        console.warn(`Skipped ${topicIds[i]}: ${r.reason}`);
+      }
+    });
+
+    if (allTopics.length === 0) throw new Error('No topics loaded');
+
+    document.getElementById('loadingState').style.display = 'none';
+    renderPills();
+  } catch (e) {
+    document.getElementById('loadingState').style.display = 'none';
+    showError(e.message + ' — make sure you are serving this over HTTP (not file://)');
+  }
+}
+
+// ── PILLS ─────────────────────────────────────────────────────────────────
+function renderPills() {
+  const grid = document.getElementById('topicGrid');
+  grid.innerHTML = '';
+
+  const label = document.getElementById('topicLabel');
+  if (filteredIds) {
+    const matchCount = allTopics.filter(t => filteredIds.includes(t.topic_id)).length;
+    label.textContent = `Topics — ${matchCount} matched`;
+  } else {
+    label.textContent = 'Topics';
+  }
+
+  allTopics.forEach(t => {
+    const btn = document.createElement('button');
+    const isActive = selectedTopic && selectedTopic.topic_id === t.topic_id;
+    const isHighlighted = filteredIds && filteredIds.includes(t.topic_id);
+    const isDimmed = filteredIds && !filteredIds.includes(t.topic_id);
+
+    btn.className = 'pill' +
+      (isActive ? ' active' : '') +
+      (isHighlighted && !isActive ? ' highlighted' : '') +
+      (isDimmed ? ' dimmed' : '');
+
+    if (isActive) btn.style.background = t.topic_color;
+
+    btn.innerHTML = `<span class="pill-dot"></span>${t.topic_label}`;
+    btn.onclick = () => selectTopic(t);
+    grid.appendChild(btn);
+  });
+}
+
+// ── TOPIC SELECTION ───────────────────────────────────────────────────────
+function selectTopic(t) {
+  selectedTopic = t;
+
+  // reset flashcard state for new topic
+  deck = shuffle([...Array(t.cards.length).keys()]);
+  deckPos = 0;
+  score = { correct: 0, total: 0 };
+  revealed = false;
+
+  updateScoreDisplay();
+  renderPills();
+
+  // show content area
+  document.getElementById('mainContent').style.display = 'block';
+
+  // populate overview
+  const color = t.topic_color || 'var(--accent)';
+  document.getElementById('overviewTitle').textContent = t.topic_label + ' — Overview';
+  document.getElementById('overviewTitle').style.color = color;
+  document.getElementById('overviewBody').innerHTML = marked.parse(t.overview_md || '_No overview available._');
+
+  // populate flashcard header
+  document.getElementById('topicBadge').textContent = t.topic_label;
+  document.getElementById('topicBadge').style.color = color;
+  document.getElementById('questionText').textContent = 'Tap "New Card" to begin.';
+  document.getElementById('questionText').style.color = 'var(--muted)';
+  document.getElementById('questionText').style.fontWeight = '400';
+  document.getElementById('answerBox').classList.remove('visible');
+  document.getElementById('revealBtn').style.display = 'none';
+  document.getElementById('feedbackRow').classList.remove('visible');
+  updateProgress();
+
+  switchTab('overview');
+}
+
+// ── TAB SWITCHING ─────────────────────────────────────────────────────────
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('tabOverview').classList.toggle('active', tab === 'overview');
+  document.getElementById('tabFlashcard').classList.toggle('active', tab === 'flashcard');
+  document.getElementById('overviewPanel').classList.toggle('visible', tab === 'overview');
+  document.getElementById('flashcardPanel').classList.toggle('visible', tab === 'flashcard');
+}
+
+// ── FLASHCARD LOGIC ───────────────────────────────────────────────────────
+function nextCard() {
+  if (!selectedTopic) return;
+
+  // reshuffle if we've gone through the whole deck
+  if (deckPos >= deck.length) {
+    deck = shuffle([...Array(selectedTopic.cards.length).keys()]);
+    deckPos = 0;
+  }
+
+  const card = selectedTopic.cards[deck[deckPos]];
+  deckPos++;
+
+  document.getElementById('questionText').textContent = card.q;
+  document.getElementById('questionText').style.color = 'var(--text)';
+  document.getElementById('questionText').style.fontWeight = '700';
+  document.getElementById('answerBox').textContent = card.a;
+  document.getElementById('answerBox').classList.remove('visible');
+  document.getElementById('revealBtn').style.display = 'block';
+  document.getElementById('feedbackRow').classList.remove('visible');
+  document.getElementById('nextBtn').style.display = 'none';
+  revealed = false;
+  updateProgress();
+  updateCardCounter();
+}
+
+function revealAnswer() {
+  document.getElementById('answerBox').classList.add('visible');
+  document.getElementById('revealBtn').style.display = 'none';
+  document.getElementById('feedbackRow').classList.add('visible');
+  revealed = true;
+}
+
+function recordResult(correct) {
+  score.total++;
+  if (correct) { score.correct++; streak++; }
+  else { streak = 0; }
+  updateScoreDisplay();
+  document.getElementById('nextBtn').style.display = 'block';
+  document.getElementById('feedbackRow').classList.remove('visible');
+}
+
+function updateProgress() {
+  if (!selectedTopic) return;
+  const pct = (deckPos / selectedTopic.cards.length) * 100;
+  document.getElementById('progressFill').style.width = Math.min(pct, 100) + '%';
+}
+
+function updateCardCounter() {
+  if (!selectedTopic) return;
+  document.getElementById('cardCounter').textContent =
+    `${deckPos} / ${selectedTopic.cards.length}`;
+  const rem = selectedTopic.cards.length - deckPos;
+  document.getElementById('scoreRemaining').textContent = rem >= 0 ? rem : 0;
+}
+
+function updateScoreDisplay() {
+  document.getElementById('scoreCorrect').textContent = score.correct;
+  document.getElementById('scoreTotal').textContent = score.total;
+  document.getElementById('scoreAccuracy').textContent =
+    score.total > 0 ? Math.round((score.correct / score.total) * 100) + '%' : '—';
+  document.getElementById('streakBadge').textContent = `🔥 ${streak} streak`;
+}
+
+// ── FILTER LOGIC ──────────────────────────────────────────────────────────
+function onFilterInput() {
+  const val = document.getElementById('filterInput').value.trim();
+  document.getElementById('filterClear').classList.toggle('visible', val.length > 0);
+}
+
+function applyFilter() {
+  const query = document.getElementById('filterInput').value.trim().toLowerCase();
+  if (!query) { clearFilter(); return; }
+
+  document.getElementById('filterBtn').classList.add('active');
+
+  // Build a relevance map from tags
+  // Tags in each topic are matched against keywords derived from the query
+  const queryWords = query.split(/[\s,\/\-]+/).filter(w => w.length > 1);
+
+  const TAG_MAP = {
+    // role keywords → tag groups
+    'staff': ['backend','language','data-engineering','streaming','devops','infrastructure','security','algorithms','cloud','distributed-systems','containers'],
+    'engineer': ['backend','language','algorithms'],
+    'backend': ['backend','language','distributed-systems'],
+    'data': ['data-engineering','streaming','ml'],
+    'platform': ['data-engineering','infrastructure','devops','cloud'],
+    'devops': ['devops','infrastructure','containers'],
+    'security': ['security'],
+    'ml': ['ml','data-engineering'],
+    'cloud': ['cloud','infrastructure','security'],
+    'java': ['language'],
+    'python': ['language','ml'],
+    'go': ['language','backend'],
+    'golang': ['language','backend'],
+    'aws': ['cloud','infrastructure'],
+    'kubernetes': ['containers'],
+    'k8s': ['containers'],
+    'kafka': ['streaming','data-engineering'],
+    'spark': ['data-engineering','streaming'],
+    'flink': ['streaming','data-engineering'],
+    'terraform': ['infrastructure','devops'],
+    'kaseya': ['cloud','data-engineering','infrastructure','security','containers','backend'],
+  };
+
+  // collect relevant tags from query
+  let relevantTags = new Set();
+  queryWords.forEach(word => {
+    Object.keys(TAG_MAP).forEach(key => {
+      if (key.includes(word) || word.includes(key)) {
+        TAG_MAP[key].forEach(tag => relevantTags.add(tag));
+      }
+    });
+  });
+
+  // if we got no tag matches, show everything
+  if (relevantTags.size === 0) {
+    filteredIds = allTopics.map(t => t.topic_id);
+  } else {
+    filteredIds = allTopics
+      .filter(t => (t.tags || []).some(tag => relevantTags.has(tag)))
+      .map(t => t.topic_id);
+  }
+
+  renderPills();
+}
+
+function clearFilter() {
+  filteredIds = null;
+  document.getElementById('filterInput').value = '';
+  document.getElementById('filterBtn').classList.remove('active');
+  document.getElementById('filterClear').classList.remove('visible');
+  renderPills();
+}
+
+// ── UTILITIES ─────────────────────────────────────────────────────────────
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function showError(msg) {
+  const el = document.getElementById('errorBanner');
+  el.textContent = '⚠ ' + msg;
+  el.classList.add('visible');
+}
+
+// ── MARKED CONFIG ─────────────────────────────────────────────────────────
+marked.setOptions({ breaks: true, gfm: true });
+
+// ── INIT ──────────────────────────────────────────────────────────────────
+boot();
+</script>
+</body>
+</html>

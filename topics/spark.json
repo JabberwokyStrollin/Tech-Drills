@@ -1,0 +1,309 @@
+{
+  "topic_id": "spark",
+  "topic_label": "Apache Spark",
+  "topic_color": "#E25A1C",
+  "tags": ["data-engineering", "distributed-systems", "streaming", "backend", "cloud", "ml"],
+  "overview_md": "# Apache Spark\n\n## What Is Spark?\n\n**Apache Spark** is an open-source, unified analytics engine for large-scale data processing. It was originally developed at UC Berkeley's AMPLab in 2009 and donated to the Apache Software Foundation in 2013. Spark is designed to be fast, general-purpose, and easy to use, and it has become the dominant framework for big-data workloads in both batch and streaming contexts.\n\nThe central promise of Spark is **in-memory computation** — instead of writing intermediate results to disk between every processing step (as Hadoop MapReduce does), Spark keeps data in RAM whenever possible, yielding dramatic speedups for iterative algorithms and interactive queries.\n\n---\n\n## Core Abstractions\n\n### RDD (Resilient Distributed Dataset)\n\nThe **RDD** (Resilient Distributed Dataset) is Spark's foundational data structure. An RDD is an immutable, partitioned collection of records distributed across a cluster. \"Resilient\" means that Spark can reconstruct any lost partition by replaying the **lineage** — the sequence of transformations that produced it — so data is never truly lost as long as the input source is available.\n\nRDDs support two classes of operations:\n\n- **Transformations** — lazy operations that return a new RDD (e.g., `map`, `filter`, `flatMap`, `groupByKey`, `reduceByKey`). No computation happens when you call a transformation; Spark just records what you want to do.\n- **Actions** — operations that trigger actual computation and return a result to the driver or write to storage (e.g., `count`, `collect`, `take`, `saveAsTextFile`, `reduce`).\n\n```python\n# RDD example\nrdd = sc.textFile(\"hdfs:///data/logs\")\nwords = rdd.flatMap(lambda line: line.split())\ncounts = words.map(lambda w: (w, 1)).reduceByKey(lambda a, b: a + b)\ncounts.saveAsTextFile(\"hdfs:///output/wordcount\")\n```\n\n### DAG (Directed Acyclic Graph) and Lazy Evaluation\n\nWhen you chain transformations, Spark builds a **DAG** (Directed Acyclic Graph) of operations. Nothing runs until an action is called. At that point, Spark's **DAG Scheduler** optimizes the execution plan by grouping operations into **stages** and **tasks**.\n\n### DataFrame and Dataset APIs\n\nModern Spark code rarely uses RDDs directly. The **DataFrame** API, introduced in Spark 1.3, represents data as a table of named columns with an inferred or declared schema. It is conceptually equivalent to a SQL table or a pandas DataFrame, but distributed across a cluster.\n\nThe **Dataset** API (Spark 1.6+) adds compile-time type safety on top of DataFrames using JVM language generics. In Scala and Java, `Dataset[Row]` is the same as `DataFrame`. Python and R only expose the DataFrame API (no typed Dataset).\n\n```python\n# DataFrame example\nfrom pyspark.sql import SparkSession\n\nspark = SparkSession.builder.appName(\"example\").getOrCreate()\ndf = spark.read.parquet(\"s3://bucket/events/\")\ndf.filter(df.event_type == \"purchase\") \\\n  .groupBy(\"user_id\") \\\n  .agg({\"amount\": \"sum\"}) \\\n  .show()\n```\n\n---\n\n## SparkSession and SparkContext\n\n**SparkContext** (`sc`) was the original entry point to Spark functionality — it represents the connection to the cluster and is responsible for creating RDDs. In Spark 2.0+, **SparkSession** (`spark`) became the unified entry point. It encapsulates `SparkContext`, `SQLContext`, and `HiveContext`. You should always use `SparkSession` in modern code.\n\n```python\nfrom pyspark.sql import SparkSession\n\nspark = SparkSession.builder \\\n    .appName(\"MyApp\") \\\n    .config(\"spark.sql.shuffle.partitions\", \"200\") \\\n    .getOrCreate()\n\nsc = spark.sparkContext  # access the underlying SparkContext if needed\n```\n\n---\n\n## Cluster Architecture\n\nSpark uses a **master/worker** architecture:\n\n- **Driver** — the JVM process running your `main()` function. It holds the `SparkContext`, constructs the DAG, and coordinates execution.\n- **Cluster Manager** — allocates resources across applications. Spark supports three built-in cluster managers: **Standalone**, **Apache Hadoop YARN** (Yet Another Resource Negotiator), and **Apache Mesos**. **Kubernetes** is also fully supported as of Spark 2.3.\n- **Executor** — a JVM process launched on a worker node. Executors run **tasks** (the smallest unit of work) and report results back to the driver. Each executor has a fixed number of CPU cores and a fixed heap size.\n\n```\n┌──────────────────────────────────────────────────────────────────┐\n│                        Driver Program                            │\n│    SparkContext / SparkSession  ──▶  DAG Scheduler               │\n│                                      │                           │\n└──────────────────────────────────────┼───────────────────────────┘\n                                       │ Task assignment\n              ┌────────────────────────┴──────────────────────────┐\n              │          Cluster Manager (YARN / K8s / ...)        │\n              └────────────────┬──────────────┬────────────────────┘\n                               │              │\n                       ┌───────┴──┐    ┌──────┴───┐\n                       │ Executor │    │ Executor │   ...\n                       │ Node 1   │    │ Node 2   │\n                       └──────────┘    └──────────┘\n```\n\n### Deploy Modes\n\n- **client mode** — the driver runs on the machine that submitted the job (common for interactive notebooks).\n- **cluster mode** — the driver runs inside the cluster on a worker node (preferred for production jobs, since the submitting machine can disconnect).\n\n---\n\n## Partitioning\n\nA **partition** is a logical chunk of data processed by a single task on a single executor core. Partition count affects parallelism directly.\n\n- `spark.sql.shuffle.partitions` (default: 200) controls the number of partitions after a shuffle operation. Set it appropriately for your data size — 200 is too high for small datasets and too low for very large ones.\n- `spark.default.parallelism` controls the default partition count for RDD operations.\n\n**Repartitioning** vs **coalescing**:\n- `repartition(n)` — reshuffles all data across the network to produce exactly `n` partitions. Useful to increase or evenly redistribute partitions.\n- `coalesce(n)` — merges partitions without a full shuffle. Only useful for reducing partition count.\n\n---\n\n## Shuffles\n\nA **shuffle** occurs when Spark must redistribute data across executors — typically triggered by wide transformations like `groupByKey`, `reduceByKey`, `join`, `distinct`, and `repartition`. Shuffles are expensive: they involve serialization, network I/O, and disk writes. Minimizing unnecessary shuffles is a core Spark optimization skill.\n\n**Wide vs narrow transformations:**\n\n| Type | Definition | Examples |\n|------|------------|----------|\n| Narrow | Each output partition depends on at most one input partition. No shuffle needed. | `map`, `filter`, `flatMap`, `union` |\n| Wide | Output partitions depend on multiple input partitions. Triggers a shuffle. | `groupByKey`, `reduceByKey`, `join`, `distinct` |\n\n---\n\n## Caching and Persistence\n\n`cache()` stores an RDD or DataFrame in memory. `persist(storageLevel)` lets you choose the storage level:\n\n| Storage Level | Description |\n|---|---|\n| `MEMORY_ONLY` | Deserialized JVM objects in RAM. Fastest, most memory-hungry. |\n| `MEMORY_AND_DISK` | Spills to disk if RAM is insufficient. |\n| `MEMORY_ONLY_SER` | Serialized (compressed) objects in RAM. Slower access but smaller footprint. |\n| `DISK_ONLY` | Stored only on disk. |\n| `OFF_HEAP` | Stores in off-heap memory (e.g., Alluxio). Avoids GC pressure. |\n\n`unpersist()` explicitly frees cached data. Cache what you reuse; caching everything wastes memory.\n\n```python\ndf_filtered = df.filter(df.status == \"active\").cache()\ndf_filtered.count()     # triggers materialization\ndf_filtered.groupBy(\"region\").sum(\"revenue\").show()\ndf_filtered.unpersist()\n```\n\n---\n\n## Spark SQL\n\n**Spark SQL** lets you query DataFrames using standard SQL syntax. The **Catalyst optimizer** is the query planner behind both the DataFrame API and SQL queries — it applies rule-based and cost-based optimizations to produce an efficient physical plan.\n\n**Tungsten** is Spark's execution engine underneath Catalyst. It uses custom off-heap memory management and **whole-stage code generation** (compiling query fragments to bytecode) to eliminate JVM overhead.\n\n```python\ndf.createOrReplaceTempView(\"events\")\nresult = spark.sql(\"\"\"\n    SELECT user_id, SUM(amount) AS total\n    FROM events\n    WHERE event_date >= '2024-01-01'\n    GROUP BY user_id\n    ORDER BY total DESC\n    LIMIT 100\n\"\"\")\nresult.show()\n```\n\n### Explain Plans\n\n`df.explain(True)` prints the **parsed → analyzed → optimized → physical** plan, which is essential for diagnosing performance issues.\n\n```python\ndf.groupBy(\"country\").count().explain(True)\n```\n\n---\n\n## Joins\n\nJoins are among the most expensive operations in Spark. Understanding join strategies is critical.\n\n### Broadcast Hash Join\n\nWhen one side of a join is small enough to fit in memory on each executor, Spark can **broadcast** it — send a copy to every executor — and perform the join locally without any shuffle. The threshold is controlled by `spark.sql.autoBroadcastJoinThreshold` (default: 10 MB).\n\n```python\nfrom pyspark.sql.functions import broadcast\n\nresult = large_df.join(broadcast(small_df), \"user_id\")\n```\n\n### Sort-Merge Join\n\nThe default strategy for large-table joins. Both sides are sorted by the join key and merged. Requires a shuffle.\n\n### Skew Joins\n\n**Data skew** — when a small number of keys account for a disproportionate share of the data — causes some tasks to run far longer than others. Mitigation strategies include:\n- Salting: artificially expanding skewed keys by appending a random suffix, then joining and stripping it.\n- AQE skew join optimization (see below).\n\n---\n\n## AQE (Adaptive Query Execution)\n\n**AQE** (Adaptive Query Execution), introduced in Spark 3.0 and enabled by default in Spark 3.2+, allows Spark to re-optimize query plans at runtime based on actual partition statistics. Key features:\n\n- **Dynamic coalescing of shuffle partitions** — merges small post-shuffle partitions to reduce task overhead.\n- **Dynamic switching of join strategies** — can downgrade a sort-merge join to a broadcast join if a table turns out smaller than expected at runtime.\n- **Skew join optimization** — automatically detects and splits skewed partitions.\n\n```python\n# Enable AQE (on by default in Spark 3.2+)\nspark.conf.set(\"spark.sql.adaptive.enabled\", \"true\")\n```\n\n---\n\n## Structured Streaming\n\n**Structured Streaming** (Spark 2.0+) is Spark's model for stream processing built on top of the DataFrame/SQL engine. You write a batch query; Spark runs it continuously as new data arrives.\n\n### Source and Sink\n\n- **Sources**: Kafka, file directories (CSV, JSON, Parquet), socket, Delta Lake, Kinesis.\n- **Sinks**: Kafka, files, Delta Lake, memory (for testing), `foreach`/`foreachBatch` (custom logic).\n\n### Trigger Modes\n\n| Trigger | Behavior |\n|---|---|\n| `processingTime(\"5 seconds\")` | Runs a micro-batch every N seconds. |\n| `once()` | Runs a single micro-batch and stops. |\n| `availableNow()` | Processes all available data in multiple batches, then stops. |\n| `continuous(\"1 second\")` | Experimental true continuous processing with low (~ms) latency. |\n\n### Output Modes\n\n- **append** — only new rows are written to the sink. Requires a watermark for aggregations.\n- **update** — only rows that changed since last trigger are written.\n- **complete** — the entire result table is written every trigger. Only for aggregations without watermark.\n\n```python\nquery = spark \\\n    .readStream \\\n    .format(\"kafka\") \\\n    .option(\"kafka.bootstrap.servers\", \"broker:9092\") \\\n    .option(\"subscribe\", \"events\") \\\n    .load() \\\n    .selectExpr(\"CAST(value AS STRING) as json\") \\\n    .writeStream \\\n    .format(\"delta\") \\\n    .option(\"checkpointLocation\", \"/checkpoints/events\") \\\n    .outputMode(\"append\") \\\n    .trigger(processingTime=\"10 seconds\") \\\n    .start()\n\nquery.awaitTermination()\n```\n\n### Watermarks\n\nA **watermark** tells Structured Streaming how late data can arrive before it is dropped. It advances the event-time clock, allowing Spark to clean up state for windows that are definitively closed.\n\n```python\ndf.withWatermark(\"event_time\", \"10 minutes\") \\\n  .groupBy(window(\"event_time\", \"5 minutes\"), \"user_id\") \\\n  .count()\n```\n\n### Checkpointing\n\n**Checkpointing** saves the streaming query's progress metadata (offsets processed, aggregation state) to a durable location so that the query can resume exactly where it left off after a failure. Always set a checkpoint location in production.\n\n---\n\n## MLlib\n\n**MLlib** is Spark's built-in ML (machine learning) library. The modern API (`spark.ml`, i.e., the **Pipeline API**) is DataFrame-based and supports:\n\n- **Transformers** — stateless operations that add or transform columns (e.g., `Tokenizer`, `VectorAssembler`, `StandardScaler`).\n- **Estimators** — algorithms that are fitted on data to produce a model (e.g., `LogisticRegression`, `RandomForestClassifier`, `KMeans`).\n- **Pipelines** — chain of transformers and estimators that can be fitted and applied as a single unit.\n\n```python\nfrom pyspark.ml import Pipeline\nfrom pyspark.ml.feature import VectorAssembler, StandardScaler\nfrom pyspark.ml.classification import LogisticRegression\n\nassembler = VectorAssembler(inputCols=[\"age\", \"income\"], outputCol=\"features\")\nscaler = StandardScaler(inputCol=\"features\", outputCol=\"scaled_features\")\nlr = LogisticRegression(featuresCol=\"scaled_features\", labelCol=\"churn\")\n\npipeline = Pipeline(stages=[assembler, scaler, lr])\nmodel = pipeline.fit(train_df)\npredictions = model.transform(test_df)\n```\n\n---\n\n## GraphX and GraphFrames\n\n**GraphX** is Spark's RDD-based graph computation library. Because RDDs are lower-level, the community prefers **GraphFrames**, a package that provides a DataFrame-based graph API with support for PageRank, BFS (Breadth-First Search), connected components, and triangle counting.\n\n---\n\n## Delta Lake\n\n**Delta Lake** is an open-source storage layer built on top of Parquet that adds ACID (Atomicity, Consistency, Isolation, Durability) transactions, schema enforcement, and time travel to Spark data lakes. It is developed by Databricks and has become the de facto lakehouse storage format. Key features:\n\n- **Transaction log** (`_delta_log`) — every write is recorded as a JSON commit, enabling auditing and rollback.\n- **Time travel** — query any historical version of a table.\n- **Schema evolution** — add columns without rewriting existing data.\n- **OPTIMIZE and Z-Ordering** — compact small files and co-locate related data for faster queries.\n\n```python\ndf.write.format(\"delta\").save(\"/delta/events\")\n\n# Time travel\nspark.read.format(\"delta\").option(\"versionAsOf\", 5).load(\"/delta/events\")\n```\n\n---\n\n## Performance Tuning\n\n### Memory Model\n\nEach Spark executor's JVM heap is divided into:\n\n- **Execution memory** — used for shuffles, joins, sorts, and aggregations.\n- **Storage memory** — used for cached/persisted RDDs and DataFrames.\n- **User memory** — reserved for user-defined data structures.\n- **Reserved memory** — 300 MB reserved for internal Spark use.\n\n`spark.memory.fraction` (default: 0.6) controls the fraction of heap given to execution + storage. `spark.memory.storageFraction` (default: 0.5) splits that between the two pools. Under **unified memory management** (Spark 1.6+), execution and storage memory borrow from each other dynamically.\n\n### Key Configuration Parameters\n\n| Parameter | Default | Notes |\n|---|---|---|\n| `spark.executor.memory` | 1g | Heap per executor. |\n| `spark.executor.cores` | 1 | CPU cores per executor. |\n| `spark.executor.instances` | — | Number of executors (static allocation). |\n| `spark.sql.shuffle.partitions` | 200 | Post-shuffle partition count. |\n| `spark.default.parallelism` | 2× cores | Default partition count for RDDs. |\n| `spark.sql.autoBroadcastJoinThreshold` | 10MB | Max table size for auto-broadcast. |\n| `spark.dynamicAllocation.enabled` | false | Enable dynamic executor scaling. |\n\n### Dynamic Resource Allocation\n\nWith **dynamic allocation** enabled, Spark scales the number of executors up and down based on workload. Requires an **external shuffle service** (or **shuffle tracking** in Spark 3.x) so that executors can be removed without losing shuffle data.\n\n### Speculative Execution\n\nWhen `spark.speculation` is enabled, Spark launches duplicate copies of tasks that are running significantly slower than their peers, accepting whichever finishes first. This helps with straggler tasks caused by transient hardware issues but can increase cluster load.\n\n### Small File Problem\n\nWriting many small Parquet files degrades read performance. Mitigation: use `coalesce()` or `repartition()` before writing, use Delta Lake's `OPTIMIZE` command, or configure `spark.sql.files.maxRecordsPerFile`.\n\n---\n\n## Data Formats\n\n| Format | Columnar | Splittable | Compression | Notes |\n|---|---|---|---|---|\n| CSV / JSON | No | Yes (line-delimited) | Optional | Human-readable; poor performance. |\n| Avro | No (row) | Yes | Snappy, Deflate | Good for Kafka; schema evolution. |\n| Parquet | Yes | Yes | Snappy, Zstd, Gzip | Default for Spark; excellent analytical perf. |\n| ORC | Yes | Yes | Zlib, Snappy | Preferred in Hive ecosystems. |\n| Delta Lake | Yes (Parquet+log) | Yes | Snappy, Zstd | ACID, time travel, schema enforcement. |\n\n**Predicate pushdown** — when reading Parquet or ORC, Spark can push filter conditions down into the file reader to skip entire row groups, dramatically reducing I/O.\n\n**Partition pruning** — when tables are physically partitioned by a column (e.g., `dt=2024-01-01`), Spark skips reading directories whose partition value does not match the query filter.\n\n---\n\n## Broadcast Variables and Accumulators\n\n**Broadcast variables** allow the driver to efficiently ship a read-only value to every executor once, rather than sending it with every task. Ideal for lookup tables.\n\n```python\nlookup = {\"US\": \"United States\", \"CA\": \"Canada\"}\nbroadcast_lookup = sc.broadcast(lookup)\n\nrdd.map(lambda row: broadcast_lookup.value.get(row[\"country\"], \"Unknown\"))\n```\n\n**Accumulators** are distributed counters or sums that tasks can only add to; only the driver can read the result. They are useful for counting events (malformed records, filtered rows) without collecting data to the driver.\n\n```python\nerror_count = sc.accumulator(0)\n\ndef parse(line):\n    try:\n        return json.loads(line)\n    except:\n        error_count.add(1)\n        return None\n\nparsed = rdd.map(parse).filter(lambda x: x is not None)\nparsed.count()  # trigger action\nprint(f\"Parse errors: {error_count.value}\")\n```\n\n---\n\n## UDFs (User-Defined Functions)\n\nA **UDF** (User-Defined Function) lets you apply arbitrary Python, Scala, or Java logic to DataFrame columns. However, Python UDFs are slow: each row must be serialized from JVM to Python and back (the \"serialization tax\").\n\nPrefer these alternatives in order:\n1. Built-in Spark SQL functions (`pyspark.sql.functions`) — compiled and optimized.\n2. **Pandas UDFs** (also called **Vectorized UDFs**) — process data in Arrow batches, far faster than row-wise Python UDFs.\n3. Scala/Java UDFs registered on the JVM — no serialization overhead.\n\n```python\nfrom pyspark.sql.functions import pandas_udf\nimport pandas as pd\n\n@pandas_udf(\"double\")\ndef score_model(series: pd.Series) -> pd.Series:\n    return series * 1.5\n\ndf.withColumn(\"score\", score_model(df[\"value\"])).show()\n```\n\n---\n\n## Common Pitfalls\n\n- **`groupByKey` vs `reduceByKey`**: `groupByKey` shuffles all values for each key to a single partition before reducing. `reduceByKey` performs a **map-side combine** first, drastically reducing shuffle volume. Always prefer `reduceByKey` (or `aggregateByKey`) over `groupByKey`.\n- **Calling `collect()` on large datasets**: brings all data to the driver, causing OOM (out-of-memory) errors. Use `take(n)` or `show()` for inspection.\n- **Wide transformations inside a loop**: creates an exponentially growing lineage graph. Break the loop with a `checkpoint()` or `cache()` call.\n- **Not setting the right number of shuffle partitions**: 200 is almost never right. Tune to roughly 128 MB of data per partition.\n- **Python closures capturing large objects**: when you reference a large Python object inside a lambda, Spark serializes it with every task. Use broadcast variables instead.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is Apache Spark and what problem does it primarily solve compared to Hadoop MapReduce?",
+      "a": "Apache Spark is a unified analytics engine for large-scale data processing. Its primary advantage over Hadoop MapReduce is in-memory computation — intermediate results are kept in RAM rather than written to disk between stages, yielding 10–100x speedups on iterative and interactive workloads."
+    },
+    {
+      "id": 2,
+      "q": "What does RDD stand for, and what do each of the three words mean in practice?",
+      "a": "RDD stands for Resilient Distributed Dataset. 'Resilient' means lost partitions can be recomputed from lineage. 'Distributed' means data is split across cluster nodes. 'Dataset' means it is a collection of records, immutable once created."
+    },
+    {
+      "id": 3,
+      "q": "What is the difference between a transformation and an action in Spark?",
+      "a": "A transformation (e.g., `map`, `filter`) is lazy — it records what you want to do but does not execute. An action (e.g., `count`, `collect`, `saveAsTextFile`) triggers actual computation by evaluating the entire DAG up to that point."
+    },
+    {
+      "id": 4,
+      "q": "Why does Spark use lazy evaluation?",
+      "a": "Lazy evaluation lets the DAG Scheduler see the entire computation graph before executing anything. This allows Spark to pipeline narrow transformations into a single stage, eliminate redundant operations, and choose optimal join strategies — work that would be impossible if each transformation ran immediately."
+    },
+    {
+      "id": 5,
+      "q": "What is a DAG in the context of Spark execution?",
+      "a": "A DAG (Directed Acyclic Graph) is the logical execution plan Spark builds from your transformations. Nodes represent RDDs or DataFrames and edges represent the transformations between them. The DAG Scheduler splits this graph into stages at shuffle boundaries and submits tasks to executors."
+    },
+    {
+      "id": 6,
+      "q": "What is the difference between a DataFrame and an RDD?",
+      "a": "An RDD is a low-level, untyped collection of JVM objects with no schema information. A DataFrame is a higher-level abstraction with named columns and a declared schema, similar to a SQL table. DataFrames benefit from the Catalyst optimizer and Tungsten execution engine, making them much faster than equivalent RDD code in most cases."
+    },
+    {
+      "id": 7,
+      "q": "What is SparkSession and how does it relate to SparkContext?",
+      "a": "SparkSession is the unified entry point introduced in Spark 2.0. It encapsulates SparkContext, SQLContext, and HiveContext into a single object. SparkContext is still available via `spark.sparkContext` for low-level RDD operations, but all new code should start with SparkSession."
+    },
+    {
+      "id": 8,
+      "q": "What is the role of the Spark Driver?",
+      "a": "The Driver is the JVM process that runs your application's `main()` function. It constructs the DAG, negotiates resources from the cluster manager, divides the job into tasks, and schedules those tasks on executors. It is also responsible for collecting results and reporting job status."
+    },
+    {
+      "id": 9,
+      "q": "What is a Spark Executor?",
+      "a": "An Executor is a JVM process launched on a worker node by the cluster manager on behalf of a Spark application. Executors run the actual computation tasks, store cached data, and report results back to the Driver. Each executor has a fixed number of CPU cores and a fixed heap allocation."
+    },
+    {
+      "id": 10,
+      "q": "What cluster managers does Spark support?",
+      "a": "Spark supports Standalone (built-in), Apache Hadoop YARN, Apache Mesos, and Kubernetes. In modern deployments, YARN and Kubernetes are most common. Each cluster manager handles resource negotiation differently, but Spark's execution model is the same across all of them."
+    },
+    {
+      "id": 11,
+      "q": "What is the difference between client mode and cluster deploy mode?",
+      "a": "In client mode, the Driver runs on the machine that submitted the job, so the submitting machine must stay alive for the job duration. In cluster mode, the Driver runs inside the cluster on a worker node, allowing the submitting machine to disconnect after submission. Cluster mode is preferred for production jobs."
+    },
+    {
+      "id": 12,
+      "q": "What is a Spark partition and how does partition count affect performance?",
+      "a": "A partition is a logical chunk of data processed by a single task on a single executor core. More partitions mean more parallelism, but also more task-scheduling overhead. A good rule of thumb is to target roughly 128 MB of uncompressed data per partition, sizing total partitions to 2–4x the number of available executor cores."
+    },
+    {
+      "id": 13,
+      "q": "What is the difference between `repartition()` and `coalesce()`?",
+      "a": "`repartition(n)` performs a full shuffle to produce exactly n evenly distributed partitions; it can increase or decrease partition count. `coalesce(n)` merges partitions without a shuffle, so it can only decrease partition count and may produce uneven partition sizes."
+    },
+    {
+      "id": 14,
+      "q": "What is a shuffle and why is it expensive?",
+      "a": "A shuffle is the process of redistributing data across executors so that records with the same key end up on the same partition. It is expensive because it involves serializing data, transferring it over the network, and writing intermediate results to disk — all of which are far slower than in-memory computation."
+    },
+    {
+      "id": 15,
+      "q": "What is the difference between narrow and wide transformations?",
+      "a": "Narrow transformations (like `map` and `filter`) allow each output partition to be computed from at most one input partition — no data movement needed. Wide transformations (like `groupByKey` and `join`) require data from multiple input partitions, triggering a shuffle. Stages are separated at wide transformation boundaries."
+    },
+    {
+      "id": 16,
+      "q": "What is a Spark Stage and how is stage boundary determined?",
+      "a": "A stage is a set of tasks that can run in parallel without any shuffle between them. Stage boundaries are placed wherever a wide transformation (shuffle) occurs in the DAG. All tasks within a stage execute the same code on different partitions of the same data."
+    },
+    {
+      "id": 17,
+      "q": "Why should you use `reduceByKey` instead of `groupByKey` when possible?",
+      "a": "`groupByKey` shuffles all values for each key across the network before any reduction happens, creating large intermediate data. `reduceByKey` performs a partial aggregation (map-side combine) on each partition first, drastically reducing the amount of data sent over the network during the shuffle."
+    },
+    {
+      "id": 18,
+      "q": "What does `cache()` do and when should you use it?",
+      "a": "`cache()` materializes a DataFrame or RDD in memory (using the MEMORY_AND_DISK storage level by default for DataFrames) so that subsequent actions can reuse it without recomputing the lineage. Use it when you access the same dataset more than once in a job — iterative ML algorithms, multiple aggregations on the same filtered dataset, etc."
+    },
+    {
+      "id": 19,
+      "q": "What storage levels are available with `persist()` and what are the trade-offs?",
+      "a": "Key storage levels include MEMORY_ONLY (fastest access, highest RAM usage), MEMORY_AND_DISK (spills to disk when RAM is full), MEMORY_ONLY_SER (compressed, smaller footprint, slower deserialization), and DISK_ONLY (lowest memory cost, slowest). Serialized levels trade CPU time for memory savings."
+    },
+    {
+      "id": 20,
+      "q": "What is the Catalyst optimizer?",
+      "a": "Catalyst is Spark SQL's query optimizer. It takes a logical plan (your DataFrame operations or SQL query), applies rule-based transformations (constant folding, predicate pushdown, projection pruning), optionally applies cost-based optimizations, and produces an optimized physical plan. It is the main reason the DataFrame/SQL API outperforms hand-written RDD code."
+    },
+    {
+      "id": 21,
+      "q": "What is Tungsten and how does it relate to Catalyst?",
+      "a": "Tungsten is Spark's physical execution engine. While Catalyst optimizes the logical plan, Tungsten optimizes how that plan is actually executed. It uses off-heap memory management to reduce GC pressure and employs whole-stage code generation — compiling query fragments into tight JVM bytecode — to eliminate interpreter overhead."
+    },
+    {
+      "id": 22,
+      "q": "How do you read an execution plan in Spark, and what four plan types does `explain(True)` show?",
+      "a": "`df.explain(True)` prints the Parsed Logical Plan (raw user intent), the Analyzed Logical Plan (with resolved types and references), the Optimized Logical Plan (after Catalyst rule application), and the Physical Plan (the actual strategy with scan types, join algorithms, and exchange operators). The Physical Plan is what actually runs."
+    },
+    {
+      "id": 23,
+      "q": "What is a broadcast hash join and when does Spark choose it?",
+      "a": "A broadcast hash join ships a copy of one table to every executor, allowing the join to happen locally without any shuffle. Spark chooses it automatically when one side of the join is below `spark.sql.autoBroadcastJoinThreshold` (default 10 MB). You can also force it with the `broadcast()` hint."
+    },
+    {
+      "id": 24,
+      "q": "What is a sort-merge join and when is it used?",
+      "a": "A sort-merge join sorts both sides of the join by the join key and then merges them in a single pass. It requires shuffling both datasets to co-locate matching keys across partitions. It is the default strategy for large-to-large joins where neither side fits in memory for broadcasting."
+    },
+    {
+      "id": 25,
+      "q": "What is data skew in Spark and why is it problematic?",
+      "a": "Data skew occurs when certain keys are far more frequent than others, causing a few partitions to receive a disproportionate share of the data. This means a few tasks take much longer than the rest, becoming the bottleneck for the entire stage and wasting cluster resources that could otherwise process balanced work."
+    },
+    {
+      "id": 26,
+      "q": "What is the salting technique for handling join skew?",
+      "a": "Salting appends a random integer suffix (0 to n-1) to each key in the large (skewed) table, then replicates each key in the small table n times with all suffixes. This spreads a single hot key across n partitions for the join, then the results are aggregated after. It is a manual but effective remedy for skewed keys."
+    },
+    {
+      "id": 27,
+      "q": "What is AQE (Adaptive Query Execution) and what are its three main capabilities?",
+      "a": "AQE is Spark 3.0+'s runtime re-optimization system that adjusts the query plan based on statistics gathered during execution. Its three key capabilities are: (1) dynamic coalescing of post-shuffle partitions to eliminate tiny partition overhead, (2) dynamic join strategy switching (e.g., demoting sort-merge to broadcast join), and (3) automatic skew join handling by splitting large partitions."
+    },
+    {
+      "id": 28,
+      "q": "How does `spark.sql.shuffle.partitions` interact with AQE's dynamic partition coalescing?",
+      "a": "You can set `spark.sql.shuffle.partitions` to a large value (e.g., 1000) as a ceiling, then let AQE coalesce the resulting small partitions down to an appropriate number at runtime. This decouples the initial shuffle target from the final partition count, making the configuration more robust across varying data volumes."
+    },
+    {
+      "id": 29,
+      "q": "What is Structured Streaming and how does it differ from DStream-based Spark Streaming?",
+      "a": "Structured Streaming is the modern stream processing API built on the DataFrame/SQL engine introduced in Spark 2.0. Unlike the older DStream API (which operated on raw RDDs and had no schema awareness), Structured Streaming treats a stream as an unbounded table, enables SQL-style queries, supports event-time processing, and integrates natively with Catalyst and Tungsten."
+    },
+    {
+      "id": 30,
+      "q": "What are the three output modes in Structured Streaming?",
+      "a": "Append mode writes only new rows that will never change (safe for non-aggregated queries or aggregations with watermarks). Update mode writes only rows that changed since the last trigger (useful for aggregations). Complete mode rewrites the entire result table every trigger (only for aggregations without a watermark where the full result must be persisted)."
+    },
+    {
+      "id": 31,
+      "q": "What is a watermark in Structured Streaming and what problem does it solve?",
+      "a": "A watermark defines the maximum expected lateness for event-time data. Spark uses the watermark to determine when a time window is definitively closed — at that point it can emit the window's result and discard its state, preventing unbounded state growth. Without a watermark, aggregations over event time would keep state forever."
+    },
+    {
+      "id": 32,
+      "q": "What is checkpointing in Structured Streaming and why is it required for production?",
+      "a": "Checkpointing writes the streaming query's progress — source offsets processed and aggregation state — to durable storage. If the query fails and restarts, it reads the checkpoint to resume exactly where it left off, ensuring exactly-once or at-least-once semantics depending on the sink. Without it, a restart reprocesses all data from the beginning or loses state."
+    },
+    {
+      "id": 33,
+      "q": "What are the trigger modes available in Structured Streaming?",
+      "a": "Available triggers include `processingTime(\"N seconds\")` for recurring micro-batches, `once()` for a single micro-batch (deprecated in favor of `availableNow()`), `availableNow()` for processing all pending data in multiple batches then stopping, and `continuous(\"N ms\")` for experimental sub-millisecond latency continuous processing."
+    },
+    {
+      "id": 34,
+      "q": "How does `foreachBatch` work in Structured Streaming and when would you use it?",
+      "a": "`foreachBatch` passes each micro-batch as a regular DataFrame to a user-defined function, letting you apply arbitrary batch operations (multiple sink writes, deduplication, JDBC upserts) that the built-in streaming sinks do not support. It is the escape hatch for custom sink logic while keeping the streaming orchestration model."
+    },
+    {
+      "id": 35,
+      "q": "What is the difference between a Transformer and an Estimator in the Spark ML Pipeline API?",
+      "a": "A Transformer is stateless and converts one DataFrame to another by appending columns (e.g., `Tokenizer`, `VectorAssembler`). An Estimator learns from data — calling `fit()` on an Estimator produces a Transformer (the trained model). For example, `StandardScaler` is an Estimator; fitting it produces a `StandardScalerModel` Transformer."
+    },
+    {
+      "id": 36,
+      "q": "What is a broadcast variable and how does it differ from using a regular Python variable inside a lambda?",
+      "a": "A broadcast variable serializes a value once and ships a copy to each executor, where it is cached for all tasks in the application. A regular Python variable referenced in a lambda is serialized with every individual task closure, causing far higher serialization overhead and memory use on the driver when the object is large."
+    },
+    {
+      "id": 37,
+      "q": "What is a Spark Accumulator and what are its limitations?",
+      "a": "An Accumulator is a distributed counter or sum that tasks can only increment; only the Driver reads the total. The key limitation is that accumulators in transformations are not guaranteed to be updated exactly once — if a task is retried, its increment is applied again. For reliable counting, only update accumulators inside actions."
+    },
+    {
+      "id": 38,
+      "q": "Why are Python UDFs slow, and what are the preferred alternatives?",
+      "a": "Python UDFs require serializing each row from the JVM to a Python process and deserializing the result back, row by row. Pandas UDFs (vectorized UDFs using Apache Arrow) process columnar batches, eliminating per-row serialization overhead. Best of all, built-in `pyspark.sql.functions` operate entirely within the JVM with Catalyst optimization — always prefer them."
+    },
+    {
+      "id": 39,
+      "q": "What is the Spark memory model and how is executor heap divided?",
+      "a": "Under unified memory management, the executor heap is split into: 300 MB reserved (internal Spark), user memory (~40% of remaining, for your data structures), and a unified pool (~60%, controlled by `spark.memory.fraction`) shared between execution memory (shuffles, joins, sorts) and storage memory (caches). Execution and storage borrow from each other within the unified pool."
+    },
+    {
+      "id": 40,
+      "q": "What is dynamic resource allocation and what does it require?",
+      "a": "Dynamic allocation lets Spark add or remove executors based on workload — scaling up when tasks are queued and scaling down when executors are idle. It requires either an external shuffle service (so shuffle data persists after an executor is removed) or shuffle tracking (Spark 3.x), which allows removal of executors whose shuffle data has already been consumed."
+    },
+    {
+      "id": 41,
+      "q": "What is speculative execution and when could it cause problems?",
+      "a": "Speculative execution detects tasks running significantly slower than their stage peers and launches duplicate copies on other executors, taking whichever finishes first. It can cause problems when tasks have side effects (like writing to external systems), since both the original and speculative task may commit. It should be disabled or handled carefully for non-idempotent operations."
+    },
+    {
+      "id": 42,
+      "q": "What is the 'small file problem' in Spark and how do you address it?",
+      "a": "Writing many small files (often caused by high partition counts before a write) degrades downstream read performance because each file adds metadata overhead and cannot be vectorized as effectively. Solutions include calling `coalesce()` or `repartition()` before writing, using Delta Lake's `OPTIMIZE` command to compact files, or setting `spark.sql.files.maxRecordsPerFile` to bound file size."
+    },
+    {
+      "id": 43,
+      "q": "What is predicate pushdown and how does it improve query performance?",
+      "a": "Predicate pushdown moves filter conditions down into the data source layer. For Parquet and ORC files, the reader uses column statistics (min/max, bloom filters) stored in file footers to skip entire row groups that cannot match the filter, reducing the amount of data read from disk before Spark even sees it."
+    },
+    {
+      "id": 44,
+      "q": "What is partition pruning and how does it differ from predicate pushdown?",
+      "a": "Partition pruning applies when a table is physically partitioned by a directory structure (e.g., `dt=2024-01-01/`). If a query filters on the partition column, Spark skips reading the directories of non-matching partitions entirely — no files are even opened. Predicate pushdown, by contrast, operates within files and skips row groups rather than skipping files altogether."
+    },
+    {
+      "id": 45,
+      "q": "Why is Parquet the preferred file format for Spark analytical workloads?",
+      "a": "Parquet is columnar — only the columns referenced in the query are read, minimizing I/O. It supports predicate pushdown via row-group statistics. It is splittable, so large files can be read in parallel. Its efficient dictionary and run-length encoding compress repetitive data well. These properties combine to make it significantly faster and cheaper than row-oriented formats like CSV or JSON."
+    },
+    {
+      "id": 46,
+      "q": "What is Delta Lake and what four capabilities does it add over plain Parquet?",
+      "a": "Delta Lake is an open-source storage layer atop Parquet that adds: (1) ACID transactions via an atomic commit log (`_delta_log`), (2) schema enforcement to reject data that violates the table schema, (3) time travel to query any historical version, and (4) DML operations (`UPDATE`, `DELETE`, `MERGE`) that plain Parquet does not support."
+    },
+    {
+      "id": 47,
+      "q": "How does Delta Lake's transaction log work?",
+      "a": "Every write to a Delta table appends a new JSON or Parquet commit file to the `_delta_log` directory, recording the operation type, added and removed Parquet files, schema changes, and statistics. The current table state is reconstructed by replaying all commit entries, or more efficiently by using a checkpoint (a Parquet snapshot of all entries up to that point) and replaying only subsequent commits."
+    },
+    {
+      "id": 48,
+      "q": "What is Delta Lake Z-Ordering and what problem does it solve?",
+      "a": "Z-Ordering is a multi-dimensional clustering technique that co-locates rows with similar values across multiple columns into the same Parquet files. When queries filter on those columns, file-level statistics allow far more files to be skipped. It solves the problem of high-cardinality queries on non-partitioned columns where partition pruning is not applicable."
+    },
+    {
+      "id": 49,
+      "q": "What happens when you call `collect()` on a large DataFrame and what should you do instead?",
+      "a": "`collect()` brings all data from every executor to the Driver's JVM heap. On a large dataset this causes an OOM (out-of-memory) error on the Driver. Use `show(n)` or `take(n)` to inspect a small sample, `write` to save results to storage, or `toPandas()` only after first filtering down to a manageable subset."
+    },
+    {
+      "id": 50,
+      "q": "What is lineage in Spark and why is it important for fault tolerance?",
+      "a": "Lineage is the complete record of transformations that produced an RDD or DataFrame, stored in the DAG. If a partition is lost due to an executor failure, Spark can recompute only that partition by re-executing the relevant portion of the lineage against the original source data, without requiring data replication at the framework level."
+    },
+    {
+      "id": 51,
+      "q": "When would you call `checkpoint()` and how does it differ from `cache()`?",
+      "a": "`checkpoint()` truncates the lineage by materializing the RDD or DataFrame to a reliable distributed filesystem (e.g., HDFS or S3) and discarding the lineage history up to that point. `cache()` stores data in memory but preserves the full lineage for recovery. Use `checkpoint()` in long iterative loops to prevent the lineage graph from growing unboundedly, which would cause stack overflow errors and slow plan compilation."
+    },
+    {
+      "id": 52,
+      "q": "What is `spark.sql.autoBroadcastJoinThreshold` and how should you tune it?",
+      "a": "This setting (default 10 MB) is the maximum size of a table that Spark will automatically broadcast to all executors in a join. If you know a dimension table is larger than 10 MB but still small enough to fit in executor memory, increase this threshold or use the explicit `broadcast()` hint to force a broadcast join and avoid a costly shuffle."
+    },
+    {
+      "id": 53,
+      "q": "How does Spark handle stragglers in a stage, and what is a straggler task?",
+      "a": "A straggler is a task that takes much longer than its peers in the same stage, typically due to data skew, a slow node, or garbage collection pauses. Spark addresses stragglers via speculative execution (launching a duplicate task) and, in Spark 3.x, via AQE's skew join optimization which automatically splits oversized partitions."
+    },
+    {
+      "id": 54,
+      "q": "What is the difference between `map()` and `flatMap()` on an RDD?",
+      "a": "`map()` applies a function to each element and returns exactly one output element per input element. `flatMap()` applies a function that returns an iterable per input element, then flattens all the iterables into a single output collection. `flatMap()` is commonly used to split lines into words or to expand nested structures."
+    },
+    {
+      "id": 55,
+      "q": "What is `VectorAssembler` in Spark MLlib and why is it necessary?",
+      "a": "`VectorAssembler` is a Transformer that combines multiple numeric columns into a single vector column, which is the required input format for Spark MLlib estimators. Most ML algorithms expect features as a single dense or sparse vector rather than separate columns, so this is typically the final feature-engineering step before fitting a model."
+    },
+    {
+      "id": 56,
+      "q": "How do you tune the number of executor cores in Spark and what is the recommended value?",
+      "a": "The conventional recommendation is 4–5 cores per executor. More than 5 cores per executor leads to excessive HDFS I/O contention (HDFS client throughput degrades with many threads). Fewer cores means more executors and more JVM overhead. The sweet spot balances parallel task execution against I/O and GC overhead."
+    },
+    {
+      "id": 57,
+      "q": "What is off-heap memory in Spark and when would you use it?",
+      "a": "Off-heap memory is memory allocated outside the JVM's garbage-collected heap, managed directly by Spark (or Alluxio). It reduces GC pauses because the GC does not need to track or collect these objects. Use `spark.memory.offHeap.enabled=true` and set `spark.memory.offHeap.size` for workloads with very large caches or heavy shuffle state that would otherwise cause frequent full GC events."
+    },
+    {
+      "id": 58,
+      "q": "What is the role of the Task Scheduler vs the DAG Scheduler in Spark?",
+      "a": "The DAG Scheduler operates at the high level — it takes the RDD/DataFrame lineage graph, identifies stage boundaries at shuffles, and submits stage-level tasks to the Task Scheduler. The Task Scheduler operates at the low level — it assigns individual tasks to executor slots, handles retries on failure, and implements data locality preferences to run tasks close to their input data."
+    },
+    {
+      "id": 59,
+      "q": "What does data locality mean in Spark and what are the locality levels?",
+      "a": "Data locality is Spark's preference to run a task on the node where its input data resides, minimizing network transfer. Locality levels in decreasing preference are: PROCESS_LOCAL (data in the same executor's JVM), NODE_LOCAL (data on the same physical node), RACK_LOCAL (data on the same network rack), and ANY (data must be fetched over the network). Spark waits a configurable timeout before relaxing locality preference."
+    },
+    {
+      "id": 60,
+      "q": "At a Staff Engineer level: how would you design a Spark pipeline that processes 100 TB of daily event data with sub-hour SLA, handling late arrivals and idempotent writes?",
+      "a": "Use Structured Streaming on Kafka with a watermark sized to the expected late-arrival window (e.g., 2 hours) and the `availableNow()` trigger for batch-style processing within a scheduling window. Write to Delta Lake in append mode — Delta's transaction log makes writes idempotent via `MERGE` or by using the `txnAppId`/`txnVersion` idempotency feature. Tune partition counts with AQE enabled, Z-Order on high-cardinality filter columns, and schedule Delta `OPTIMIZE` after each load. Monitor stage-level task duration variance to catch skew early."
+    }
+  ]
+}

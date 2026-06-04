@@ -1,0 +1,309 @@
+{
+  "topic_id": "data-platforms",
+  "topic_label": "Data Platforms",
+  "topic_color": "#2563EB",
+  "tags": ["data-engineering", "distributed-systems", "cloud", "streaming", "backend", "infrastructure", "ml"],
+  "overview_md": "# Data Platforms\n\nA **data platform** is the integrated set of technologies, tools, and architectural patterns an organization uses to ingest, store, process, serve, and govern data at scale. Unlike a single database or pipeline, a data platform spans the full data lifecycle — from raw collection through transformation and all the way to consumption by analysts, engineers, and ML (Machine Learning) systems.\n\n---\n\n## Core Architectural Patterns\n\n### The Lambda Architecture\n\n**Lambda architecture** is a data-processing design that runs two parallel paths — a **batch layer** and a **speed layer** — whose results are merged in a **serving layer**.\n\n- **Batch layer**: reprocesses the entire historical dataset on a schedule (e.g., nightly Spark jobs), producing high-accuracy views.\n- **Speed layer**: processes only the most recent data in near-real-time (e.g., Kafka + Flink), filling the latency gap between batch runs.\n- **Serving layer**: merges batch and speed outputs so queries see a complete, low-latency picture.\n\nThe main criticism of Lambda is **code duplication** — the same business logic must be implemented twice (once for batch, once for streaming).\n\n### The Kappa Architecture\n\n**Kappa architecture** eliminates the batch layer entirely. All data — historical and new — flows through a single streaming pipeline. Historical reprocessing is done by replaying the immutable event log (e.g., replaying a Kafka topic from offset 0).\n\nKappa reduces operational complexity but requires a log-retention strategy long enough to reprocess full history, which can be expensive.\n\n### The Data Mesh\n\n**Data Mesh** is a sociotechnical paradigm that decentralizes data ownership to **domain teams** rather than a central data engineering team. Its four principles are:\n\n1. **Domain ownership** — teams own the data they produce end-to-end.\n2. **Data as a product** — datasets are treated with the same product thinking as software: SLAs (Service Level Agreements), docs, discoverability.\n3. **Self-serve data platform** — a central platform team provides infrastructure primitives (storage, compute, catalog) as a service.\n4. **Federated computational governance** — global policies (privacy, quality) are enforced automatically at the platform level.\n\n---\n\n## Storage Layers\n\n### Data Warehouse\n\nA **data warehouse** is a centralized, schema-enforced (schema-on-write) analytical store optimized for structured SQL (Structured Query Language) queries across large, historical datasets. Examples: Google BigQuery, Amazon Redshift, Snowflake.\n\nKey characteristics:\n- **Columnar storage**: columns stored together on disk, enabling fast aggregations over a subset of columns.\n- **MPP (Massively Parallel Processing)**: queries are split across many nodes automatically.\n- **ACID (Atomicity, Consistency, Isolation, Durability) transactions**: writes either fully commit or fully roll back.\n\n### Data Lake\n\nA **data lake** stores raw, unprocessed data in its native format (JSON, Parquet, CSV, images, logs) on cheap object storage — typically S3 (Simple Storage Service) or GCS (Google Cloud Storage). Schema is applied at read time (**schema-on-read**).\n\nAdvantages: flexibility, low cost, support for unstructured data. Risks: **data swamp** — data accumulates without governance, becoming unusable.\n\n### Data Lakehouse\n\nA **data lakehouse** combines the open, cheap storage of a data lake with the ACID guarantees and query performance of a warehouse. Table formats like **Delta Lake**, **Apache Iceberg**, and **Apache Hudi** layer transaction support directly onto Parquet files in object storage.\n\n```\nObject Storage (S3/GCS/ADLS)\n  └── Parquet files (actual data)\n  └── Transaction log / metadata (Delta / Iceberg / Hudi)\n        ├── Schema evolution\n        ├── Time travel (read data as of a past snapshot)\n        ├── ACID commits\n        └── Upserts / deletes (CDC support)\n```\n\n**Time travel** — the ability to query a table as it existed at a prior snapshot — is one of the most operationally valuable lakehouse features.\n\n#### Delta Lake vs. Iceberg vs. Hudi\n\n| Feature | Delta Lake | Apache Iceberg | Apache Hudi |\n|---|---|---|---|\n| Origin | Databricks | Netflix | Uber |\n| Metadata | Transaction log (JSON) | Manifest + snapshot tree | Timeline + metadata |\n| Upsert/Delete | Merge Into | Merge Into | COW / MOR modes |\n| Hidden partitioning | No | Yes | Partial |\n| Streaming write | Yes | Yes | Yes |\n\n---\n\n## Data Ingestion\n\n**Data ingestion** is the process of moving data from source systems into the platform. Two primary patterns:\n\n### Batch Ingestion\n\nData is collected and loaded at intervals. Tools: **Apache Sqoop** (RDBMS-to-HDFS), **AWS Glue**, **Fivetran**, **Airbyte**, scheduled **Spark** jobs.\n\n### Streaming Ingestion\n\nData flows continuously as events are produced. The ingestion layer is typically a **message broker**:\n\n- **Apache Kafka**: distributed, durable, high-throughput log. Topics are divided into **partitions**; each message is retained for a configurable period regardless of consumption.\n- **Amazon Kinesis**: managed Kafka-like service on AWS.\n- **Google Pub/Sub**: managed messaging on GCP (Google Cloud Platform).\n- **Apache Pulsar**: multi-tenant messaging with built-in tiered storage.\n\n### CDC (Change Data Capture)\n\n**CDC** captures row-level changes (INSERT, UPDATE, DELETE) from a source database's transaction log and publishes them as a stream. Tools: **Debezium** (open source, connects to Kafka), **AWS DMS** (Database Migration Service). CDC enables near-real-time sync from OLTP (Online Transaction Processing) systems into the platform without full table scans.\n\n---\n\n## Data Processing\n\n### Batch Processing\n\n**Apache Spark** is the dominant batch engine. It represents computation as a **DAG (Directed Acyclic Graph)** of transformations on **RDDs (Resilient Distributed Datasets)** or, in modern usage, **DataFrames** and **Datasets**.\n\n```python\n# PySpark example — compute daily revenue\nfrom pyspark.sql import SparkSession\nfrom pyspark.sql.functions import sum, col\n\nspark = SparkSession.builder.appName(\"revenue\").getOrCreate()\n\ndf = spark.read.parquet(\"s3://datalake/orders/\")\nresult = (\n    df.filter(col(\"status\") == \"completed\")\n      .groupBy(\"date\")\n      .agg(sum(\"amount\").alias(\"daily_revenue\"))\n)\nresult.write.mode(\"overwrite\").parquet(\"s3://warehouse/daily_revenue/\")\n```\n\nSpark's **Catalyst optimizer** rewrites logical plans into efficient physical execution plans. **Tungsten** provides low-level memory and code-generation optimizations.\n\n### Stream Processing\n\n**Apache Flink** processes unbounded streams with true event-time semantics and exactly-once guarantees. Key concepts:\n\n- **Watermarks**: signals that tell Flink \"all events with timestamp ≤ T have arrived,\" allowing windows to close.\n- **Windows**: tumbling (fixed, non-overlapping), sliding (overlapping), session (gap-based).\n- **State backends**: RocksDB (on-disk, large state), heap (in-memory, fast).\n- **Checkpointing**: periodic snapshots of operator state to durable storage, enabling recovery without data loss.\n\n**Apache Spark Structured Streaming** offers a micro-batch streaming model (and an experimental continuous mode) on top of the Spark DataFrame API, reducing the cognitive gap between batch and streaming code.\n\n### ELT vs. ETL\n\n**ETL (Extract, Transform, Load)** transforms data before loading it into the warehouse. **ELT (Extract, Load, Transform)** loads raw data first, then transforms inside the warehouse using SQL — the preferred pattern with modern cloud warehouses that have abundant compute.\n\n**dbt (data build tool)** is the dominant ELT transformation layer. It compiles SQL `SELECT` statements into warehouse-native DDL/DML, handles dependency ordering, and generates documentation and lineage graphs.\n\n```sql\n-- dbt model: marts/finance/daily_revenue.sql\n{{ config(materialized='table') }}\n\nSELECT\n    DATE_TRUNC('day', created_at) AS date,\n    SUM(amount)                   AS daily_revenue\nFROM {{ ref('stg_orders') }}\nWHERE status = 'completed'\nGROUP BY 1\n```\n\n---\n\n## Data Orchestration\n\n**Orchestration** schedules, monitors, and retries pipeline tasks. A pipeline is modeled as a **DAG** where nodes are tasks and edges are dependencies.\n\n- **Apache Airflow**: Python-defined DAGs, rich UI, extensive operator library. The de-facto standard.\n- **Prefect**: modern Python-native orchestrator with a hybrid execution model.\n- **Dagster**: asset-centric orchestration — pipelines are defined in terms of the data assets they produce, not just the tasks they run. Tight integration with dbt and Spark.\n- **Temporal**: durable workflow engine used for long-running, fault-tolerant business workflows.\n\n```python\n# Airflow DAG skeleton\nfrom airflow import DAG\nfrom airflow.operators.python import PythonOperator\nfrom datetime import datetime\n\nwith DAG(\"daily_etl\", start_date=datetime(2024, 1, 1), schedule=\"@daily\") as dag:\n    extract = PythonOperator(task_id=\"extract\", python_callable=run_extract)\n    transform = PythonOperator(task_id=\"transform\", python_callable=run_transform)\n    load = PythonOperator(task_id=\"load\", python_callable=run_load)\n\n    extract >> transform >> load\n```\n\n---\n\n## Data Modeling\n\n### Kimball Dimensional Modeling\n\n**Dimensional modeling** (Ralph Kimball) organizes data into **fact tables** (measurements, events) and **dimension tables** (context: who, what, where, when). A **star schema** has a central fact table joined to denormalized dimensions. A **snowflake schema** normalizes dimensions into sub-dimensions.\n\n### Data Vault\n\n**Data Vault** is a modeling methodology designed for auditability and incremental loading. It decomposes data into **hubs** (business keys), **links** (relationships between hubs), and **satellites** (descriptive attributes with full history).\n\n### One Big Table (OBT)\n\nIn modern lakehouse environments, teams sometimes pre-join everything into a single wide table to minimize query-time joins. Useful for ML feature serving and ad-hoc exploration but can be expensive to maintain.\n\n---\n\n## Serving Layer\n\nThe **serving layer** makes processed data available to consumers (BI tools, APIs, ML models).\n\n- **OLAP (Online Analytical Processing) cubes / semantic layers**: **Apache Kylin**, **Cube.js**, **dbt Semantic Layer** — pre-aggregate metrics so dashboards respond in milliseconds.\n- **Feature stores**: **Feast**, **Tecton**, **Vertex AI Feature Store** — standardize feature computation, store feature values for both training and online inference, and prevent train-serve skew.\n- **Reverse ETL**: tools like **Census** and **Hightouch** sync warehouse data back into operational systems (CRMs, marketing tools).\n\n---\n\n## Data Catalog and Metadata Management\n\nA **data catalog** is a searchable inventory of data assets with schema, lineage, ownership, quality scores, and usage statistics.\n\n- **Apache Atlas**: open-source, Hadoop-ecosystem lineage and governance.\n- **DataHub** (LinkedIn): event-driven metadata platform with push/pull ingestion.\n- **Amundsen** (Lyft): search-first catalog backed by a graph database.\n- **Alation**, **Collibra**: enterprise-grade catalogs.\n\n**Data lineage** tracks how data flows from source to destination — column-level lineage shows exactly which upstream fields contribute to a downstream field, critical for impact analysis and compliance.\n\n---\n\n## Data Quality\n\n**Data quality** is the degree to which data is accurate, complete, timely, consistent, and fit for purpose.\n\n- **Great Expectations**: Python library where you define **Expectation Suites** (rules) run against DataFrames or SQL tables, producing HTML data docs.\n- **dbt tests**: built-in `unique`, `not_null`, `accepted_values`, `relationships` tests; custom SQL tests.\n- **Monte Carlo**, **Anomalo**: ML-based **data observability** platforms that detect anomalies in row counts, distributions, and freshness without pre-written rules.\n\n**SLA (Service Level Agreement)** for data: a contractual commitment about freshness (\"orders table updated within 30 minutes of transaction\") or completeness (\"≥99.9% of events present\").\n\n---\n\n## Data Governance and Security\n\n**Data governance** is the system of policies, roles, and processes ensuring data is managed responsibly and compliantly.\n\n- **RBAC (Role-Based Access Control)**: permissions assigned to roles, roles assigned to users.\n- **ABAC (Attribute-Based Access Control)**: permissions evaluated dynamically based on attributes (user department, data classification).\n- **Column-level security**: mask or redact PII (Personally Identifiable Information) columns based on the querying user's role — supported natively in Snowflake, BigQuery, and Databricks Unity Catalog.\n- **Row-level security**: filter rows at query time (e.g., a salesperson sees only their region's data).\n- **Data classification**: tagging columns as PII, PHI (Protected Health Information), FINANCIAL, PUBLIC to drive downstream policy.\n- **GDPR (General Data Protection Regulation)** / **CCPA (California Consumer Privacy Act)**: regulations requiring the ability to delete a user's data on request (**right to erasure**) — enabled by table formats that support row-level deletes (Iceberg, Delta).\n\n---\n\n## Cloud Data Platform Offerings\n\n### AWS (Amazon Web Services)\n- **S3**: object storage (data lake foundation).\n- **Redshift**: MPP warehouse; Redshift Spectrum queries S3 directly.\n- **Glue**: serverless Spark ETL + data catalog.\n- **EMR (Elastic MapReduce)**: managed Spark/Flink/Hive clusters.\n- **Kinesis Data Streams / Firehose**: managed streaming ingestion.\n- **Lake Formation**: governance layer over S3.\n\n### GCP (Google Cloud Platform)\n- **BigQuery**: serverless MPP warehouse with built-in ML.\n- **GCS**: object storage.\n- **Dataflow**: managed Apache Beam (unified batch + streaming).\n- **Dataproc**: managed Spark/Hadoop.\n- **Pub/Sub**: managed messaging.\n- **Dataplex**: unified data governance and discovery.\n\n### Azure\n- **ADLS Gen2 (Azure Data Lake Storage)**: hierarchical namespace over Blob storage.\n- **Synapse Analytics**: integrated warehouse + Spark + pipelines.\n- **Azure Data Factory**: managed ETL/ELT orchestration.\n- **Event Hubs**: managed Kafka-compatible streaming.\n- **Microsoft Fabric**: newest unified platform integrating OneLake, Spark, warehouse, and Power BI.\n\n---\n\n## File Formats\n\n| Format | Type | Encoding | Use Case |\n|---|---|---|---|\n| **Parquet** | Columnar | Snappy/Zstd/Gzip | Analytics, lakehouse |\n| **ORC (Optimized Row Columnar)** | Columnar | Zlib/Snappy | Hive, Hive-on-Spark |\n| **Avro** | Row | Binary + JSON schema | Kafka messages, schema evolution |\n| **JSON** | Row | Text | APIs, semi-structured |\n| **Delta / Iceberg** | Columnar + metadata | Parquet underneath | Lakehouse transactions |\n\nParquet and ORC support **predicate pushdown** — the storage layer skips row groups that can't match a filter — and **projection pushdown** — only the requested columns are read from disk.\n\n---\n\n## Performance and Optimization\n\n### Partitioning\n\n**Partitioning** physically separates data into folders by a column value (e.g., `year=2024/month=06/`), allowing engines to skip entire partitions when a query filter matches. Over-partitioning (too many small files) degrades performance — the **small files problem**.\n\n### Z-Ordering / Clustering\n\n**Z-ordering** (Delta Lake) and **clustering** (Iceberg, BigQuery) co-locate related rows on disk by ordering data along multiple dimensions simultaneously, improving data skipping beyond simple partitioning.\n\n### Compaction\n\n**Compaction** merges many small Parquet files into fewer large ones, reducing metadata overhead and improving scan throughput. In Delta: `OPTIMIZE`; in Iceberg: `rewriteDataFiles`.\n\n### Caching\n\nSpark caches DataFrames in memory (`df.cache()`) to avoid recomputation. Warehouses like Redshift and BigQuery maintain result caches and materialized view caches automatically.\n\n### Columnar Execution and Vectorization\n\nModern engines (DuckDB, Velox, Photon in Databricks) process data in **columnar batches** using **SIMD (Single Instruction Multiple Data)** CPU instructions, dramatically increasing throughput over row-at-a-time execution.\n\n---\n\n## Observability and Monitoring\n\nA healthy data platform requires visibility into:\n\n- **Pipeline SLAs**: did the job finish on time?\n- **Data freshness**: when was the table last updated?\n- **Row count anomalies**: did a load drop 80% of expected rows?\n- **Schema drift**: did an upstream source add or remove columns?\n- **Query performance**: p50/p95/p99 query latency; slots/concurrency utilization.\n\nTools: **Monte Carlo**, **Datafold** (diff-based data quality), **OpenLineage** (open standard for lineage events), **Marquez** (OpenLineage server).\n\n---\n\n## Staff Engineer Considerations\n\n### Platform vs. Product Engineering\n\nA Staff data platform engineer balances **platform thinking** (building reusable primitives that many teams use) against **product thinking** (shipping features fast for one team). The right abstraction level — too thin and teams duplicate work; too thick and the platform becomes a bottleneck.\n\n### Cost Management\n\nCloud data platform costs scale with compute and storage. Strategies:\n- **Spot/preemptible instances** for batch Spark jobs.\n- **Autoscaling** clusters (Databricks autoscaling, EMR managed scaling).\n- **Partition pruning** and **result caching** to reduce scanned bytes in warehouses.\n- **Tiered storage** (move cold data to cheaper storage classes automatically).\n- **Workload management (WLM)** — queue and priority assignment in Redshift/Synapse to prevent runaway queries from consuming all resources.\n\n### Schema Evolution\n\nAs business needs change, table schemas evolve. Strategies:\n- **Backward-compatible changes**: adding nullable columns, widening types — safe.\n- **Breaking changes**: renaming/dropping columns, narrowing types — require coordinated migration.\nIceberg and Delta support schema evolution with metadata-only operations where possible.\n\n### Multi-Tenancy and Isolation\n\nIn a shared platform, compute and storage isolation prevents noisy-neighbor problems. Databricks Unity Catalog, Snowflake's virtual warehouses, and BigQuery's reservations all provide isolation primitives.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What distinguishes a data platform from a single database or pipeline?",
+      "a": "A data platform is an integrated stack covering the full data lifecycle: ingestion, storage, processing, serving, and governance. It is designed to support multiple teams and use cases simultaneously — analytics, ML, operational reporting — at organizational scale."
+    },
+    {
+      "id": 2,
+      "q": "What are the three layers of Lambda architecture and what does each do?",
+      "a": "The batch layer reprocesses all historical data on a schedule for high accuracy. The speed layer processes only recent data in near-real-time to fill the gap between batch runs. The serving layer merges both outputs so queries see a complete, low-latency view."
+    },
+    {
+      "id": 3,
+      "q": "What is the main operational downside of Lambda architecture?",
+      "a": "Code duplication — the same business logic must be implemented and maintained twice, once in a batch engine (e.g., Spark) and once in a streaming engine (e.g., Flink). Divergence between the two implementations is a common source of bugs."
+    },
+    {
+      "id": 4,
+      "q": "How does Kappa architecture handle historical reprocessing without a batch layer?",
+      "a": "Kappa relies on replaying the immutable event log — for example, resetting a Kafka consumer to offset 0 and re-running the streaming pipeline from the beginning. This requires retaining the full event history in the log, which can be storage-intensive."
+    },
+    {
+      "id": 5,
+      "q": "What are the four principles of Data Mesh?",
+      "a": "Domain ownership (teams own their data end-to-end), data as a product (datasets have SLAs, docs, and discoverability), self-serve data platform (infrastructure is provided as a service), and federated computational governance (global policies are enforced automatically at the platform level)."
+    },
+    {
+      "id": 6,
+      "q": "What is schema-on-write versus schema-on-read, and which does each storage paradigm use?",
+      "a": "Schema-on-write enforces structure at load time and is used by data warehouses — data that doesn't match the schema is rejected. Schema-on-read applies structure only at query time and is used by data lakes, allowing raw data of any shape to be stored and interpreted flexibly later."
+    },
+    {
+      "id": 7,
+      "q": "What is a data swamp and how does it occur?",
+      "a": "A data swamp is a data lake that has accumulated so much undocumented, ungoverned data that it has become unusable. It typically arises when teams dump raw data without establishing ownership, schemas, quality checks, or a catalog, making it impossible to discover or trust the data."
+    },
+    {
+      "id": 8,
+      "q": "What problem does the lakehouse architecture solve that neither a data lake nor warehouse solves alone?",
+      "a": "A lakehouse combines the low-cost, flexible storage of a data lake with ACID transactions, schema enforcement, and query performance of a warehouse. It does this by layering table formats like Delta Lake or Iceberg on top of Parquet files in object storage, eliminating the need to maintain two separate systems."
+    },
+    {
+      "id": 9,
+      "q": "What is time travel in a lakehouse context and why is it operationally valuable?",
+      "a": "Time travel lets you query a table as it existed at a prior snapshot or timestamp. It is operationally valuable for auditing data changes, recovering from accidental deletes or bad writes, reproducing ML training datasets, and debugging data quality regressions."
+    },
+    {
+      "id": 10,
+      "q": "What is the key architectural difference between Apache Iceberg and Delta Lake at the metadata level?",
+      "a": "Delta Lake uses a JSON transaction log that is appended linearly for every commit. Iceberg maintains a snapshot tree where each commit points to a new snapshot, which in turn references manifest files listing the data files. Iceberg's design enables richer metadata pruning and is engine-agnostic by design."
+    },
+    {
+      "id": 11,
+      "q": "What is CDC and why is it preferred over full table scans for warehouse ingestion?",
+      "a": "CDC (Change Data Capture) reads row-level changes directly from a source database's transaction log, capturing only what changed since the last sync. It is preferred because it eliminates the need to scan entire tables, dramatically reducing load on source systems and latency from source to platform."
+    },
+    {
+      "id": 12,
+      "q": "What role does Debezium play in a CDC pipeline?",
+      "a": "Debezium is an open-source CDC connector that tails the transaction logs of source databases (MySQL, PostgreSQL, MongoDB, etc.) and publishes row-level change events to Apache Kafka topics. Downstream consumers — stream processors, warehouses, or search indexes — then react to those events."
+    },
+    {
+      "id": 13,
+      "q": "What is a Kafka partition and why does partition count matter for throughput?",
+      "a": "A Kafka partition is the unit of parallelism within a topic — producers write to partitions and each consumer in a consumer group reads from a distinct set of partitions. Higher partition counts allow more parallelism but also increase metadata overhead, replication cost, and rebalancing time."
+    },
+    {
+      "id": 14,
+      "q": "What guarantees does Kafka provide about message ordering?",
+      "a": "Kafka guarantees ordering only within a single partition, not across partitions. Messages with the same key are routed to the same partition (by default), so per-key ordering is preserved. If total global ordering is required, a topic must have exactly one partition, which limits throughput."
+    },
+    {
+      "id": 15,
+      "q": "What is a DAG in the context of Spark and why is lazy evaluation important?",
+      "a": "In Spark, a DAG (Directed Acyclic Graph) represents the sequence of transformations applied to a dataset. Spark uses lazy evaluation — transformations are not executed until an action (like `count()` or `write()`) is called. This allows the Catalyst optimizer to analyze the full plan and apply optimizations before any computation begins."
+    },
+    {
+      "id": 16,
+      "q": "What does the Catalyst optimizer do in Apache Spark?",
+      "a": "Catalyst rewrites the logical plan submitted by a user into an optimized physical execution plan. It applies rules like predicate pushdown, constant folding, column pruning, and join reordering to minimize the amount of data read and shuffled during execution."
+    },
+    {
+      "id": 17,
+      "q": "What is a shuffle in Spark and why is it expensive?",
+      "a": "A shuffle occurs when data must be redistributed across partitions — typically during wide transformations like groupBy, join, or repartition. It is expensive because it requires all executor nodes to write intermediate data to disk and transfer it across the network, creating both I/O and network bottlenecks."
+    },
+    {
+      "id": 18,
+      "q": "What is AQE (Adaptive Query Execution) in Spark 3 and what problem does it address?",
+      "a": "AQE allows Spark to re-optimize the query plan at runtime based on actual statistics collected after each shuffle stage. It addresses the problem that static pre-execution plans often produce suboptimal joins or partition counts because real data distributions differ from estimates."
+    },
+    {
+      "id": 19,
+      "q": "What is data skew in Spark and how do you mitigate it?",
+      "a": "Data skew occurs when a small number of partition keys account for a disproportionately large share of rows, causing a few tasks to run far longer than the rest. Mitigation strategies include salting (adding a random prefix to skewed keys and exploding the join side), AQE skew join hints, or pre-aggregating before the join."
+    },
+    {
+      "id": 20,
+      "q": "What is the difference between a narrow and a wide transformation in Spark?",
+      "a": "A narrow transformation (map, filter, union) produces each output partition from a single input partition and requires no data movement across the network. A wide transformation (groupBy, join, distinct) requires data from multiple input partitions to be gathered in a single output partition, triggering a shuffle."
+    },
+    {
+      "id": 21,
+      "q": "What are watermarks in Apache Flink and what problem do they solve?",
+      "a": "Watermarks are monotonically increasing timestamps injected into the event stream to signal that all events with a timestamp up to that value have arrived. They solve the problem of out-of-order events — without watermarks, Flink would not know when it is safe to close a time window and emit results."
+    },
+    {
+      "id": 22,
+      "q": "What is the difference between event time, ingestion time, and processing time in stream processing?",
+      "a": "Event time is when the event actually occurred at the source. Ingestion time is when it entered the messaging system. Processing time is when the stream processor handles it. Event time is preferred for business logic because it reflects reality, but requires watermarking to handle late arrivals."
+    },
+    {
+      "id": 23,
+      "q": "How does Flink achieve exactly-once semantics end-to-end?",
+      "a": "Flink uses periodic checkpoints (via the Chandy-Lamport algorithm) to snapshot operator state and source offsets atomically to durable storage. When combined with a transactional sink (e.g., Kafka transactions or a two-phase commit sink), this ensures each event affects outputs exactly once even across failures."
+    },
+    {
+      "id": 24,
+      "q": "What is the RocksDB state backend in Flink and when should you choose it over the heap state backend?",
+      "a": "RocksDB stores operator state on local disk rather than in JVM heap, allowing Flink jobs to maintain far more state than fits in memory. Choose RocksDB for stateful jobs with large key spaces (e.g., per-user session windows with millions of keys); use the heap backend only when the entire state set is small enough to fit comfortably in memory."
+    },
+    {
+      "id": 25,
+      "q": "What is the difference between ELT and ETL and why has ELT become dominant?",
+      "a": "ETL transforms data before loading it into the destination, requiring a separate compute layer. ELT loads raw data first and transforms it inside the warehouse using SQL. ELT has become dominant because modern cloud warehouses (Snowflake, BigQuery, Redshift) have abundant cheap compute, making it faster and simpler to push transformation logic into SQL than to maintain a separate transformation tier."
+    },
+    {
+      "id": 26,
+      "q": "What does dbt do and what does it not do?",
+      "a": "dbt compiles SQL SELECT statements into warehouse-native DDL/DML, manages model dependencies, runs tests, and generates documentation and lineage. It does not move data — it only transforms data that is already in the warehouse. Ingestion and orchestration are handled by separate tools."
+    },
+    {
+      "id": 27,
+      "q": "What are the four materialization strategies in dbt and when would you use each?",
+      "a": "Table rebuilds the entire relation on each run — use for final mart tables accessed by BI tools. View creates a virtual table — use for lightweight transformations. Incremental appends or upserts only new rows — use for large fact tables. Ephemeral creates a CTE referenced inline — use for intermediate logic that should not persist as a relation."
+    },
+    {
+      "id": 28,
+      "q": "What is a star schema and what are its trade-offs versus a snowflake schema?",
+      "a": "A star schema has a central fact table joined directly to denormalized dimension tables, making queries simple and fast due to fewer joins. A snowflake schema normalizes dimensions into sub-dimensions, reducing storage and redundancy but requiring more joins at query time, which can hurt BI tool performance."
+    },
+    {
+      "id": 29,
+      "q": "What are the three table types in Data Vault modeling and what does each store?",
+      "a": "Hubs store business keys (the natural identifiers from source systems). Links capture relationships between hubs (foreign-key associations). Satellites store descriptive attributes and their full history, using a load-date column to track changes over time. This structure enables auditability and incremental loads without deleting history."
+    },
+    {
+      "id": 30,
+      "q": "What is Apache Airflow and what is the unit of work it manages?",
+      "a": "Airflow is a Python-based workflow orchestration platform where pipelines are defined as DAGs (Directed Acyclic Graphs) of tasks. Each task is an operator (e.g., PythonOperator, SparkSubmitOperator) and Airflow handles scheduling, dependency resolution, retries, alerting, and a web UI for monitoring."
+    },
+    {
+      "id": 31,
+      "q": "What is the key philosophical difference between Dagster and Airflow?",
+      "a": "Airflow is task-centric — you define what to run and in what order. Dagster is asset-centric — pipelines are defined in terms of the data assets they produce and consume, giving the system a graph of asset dependencies. This makes lineage, testing, and partitioned backfills significantly easier in Dagster."
+    },
+    {
+      "id": 32,
+      "q": "What is predicate pushdown and how does it improve performance?",
+      "a": "Predicate pushdown moves filter conditions as close to the data source as possible — ideally into the storage layer. In Parquet, the engine can skip entire row groups whose min/max statistics prove they contain no matching rows, reducing bytes read from disk before any computation begins."
+    },
+    {
+      "id": 33,
+      "q": "What is the small files problem and what causes it in a lakehouse?",
+      "a": "The small files problem occurs when a table contains thousands of tiny Parquet files instead of a small number of large ones. It is caused by high-frequency streaming writes, frequent incremental appends, or over-partitioned tables. It degrades performance because the engine must open and read metadata for each file, overwhelming the driver and name node."
+    },
+    {
+      "id": 34,
+      "q": "What does OPTIMIZE do in Delta Lake?",
+      "a": "OPTIMIZE compacts many small Parquet files in a Delta table into fewer, larger files. It can optionally apply Z-ORDER clustering to physically co-locate rows with similar values on the same files, improving data skipping for subsequent queries on those columns."
+    },
+    {
+      "id": 35,
+      "q": "What is Z-ordering and how does it differ from simple partitioning?",
+      "a": "Z-ordering (space-filling curve) sorts data along multiple columns simultaneously so rows with similar combinations of values are stored near each other on disk. Unlike partitioning (which separates data into folders by a single column), Z-ordering improves skipping for multi-column filter queries without creating extra directory structure or the over-partitioning risk."
+    },
+    {
+      "id": 36,
+      "q": "What is Parquet's row group and why does its size matter?",
+      "a": "A row group is the top-level unit of horizontal partitioning within a Parquet file — typically 128 MB to 1 GB. Statistics (min, max, null count) are stored per row group per column, enabling predicate pushdown. Row groups that are too small create many metadata entries to scan; groups that are too large reduce the granularity of skipping."
+    },
+    {
+      "id": 37,
+      "q": "What is column-level security and how is it implemented in Snowflake?",
+      "a": "Column-level security restricts which users or roles can see specific column values. In Snowflake, it is implemented via dynamic data masking policies attached to columns — a policy function inspects the current user's role and returns the real value for privileged roles or a masked value (NULL, hash, redacted string) for others."
+    },
+    {
+      "id": 38,
+      "q": "What is the GDPR right to erasure and how do lakehouse table formats enable it?",
+      "a": "The GDPR right to erasure (right to be forgotten) requires an organization to delete a specific user's personal data on request. Lakehouse formats like Delta Lake and Iceberg support row-level deletes via MERGE or DELETE statements, rewriting only affected files. Without these formats, deleting rows from immutable Parquet in a data lake was practically impossible."
+    },
+    {
+      "id": 39,
+      "q": "What is a data catalog and what four types of metadata does it typically store?",
+      "a": "A data catalog is a searchable inventory of data assets. It typically stores technical metadata (schema, table location, column types), operational metadata (last updated, row count, query frequency), business metadata (owner, description, tags), and lineage metadata (which upstream tables and transformations produced this asset)."
+    },
+    {
+      "id": 40,
+      "q": "What is column-level lineage and why is it more valuable than table-level lineage?",
+      "a": "Column-level lineage traces which specific upstream columns contributed to each downstream column, through all transformations. It is more valuable than table-level lineage because it enables precise impact analysis (which downstream reports break if I rename this column?), root-cause debugging of data quality issues, and PII tracking for compliance."
+    },
+    {
+      "id": 41,
+      "q": "What is Great Expectations and what is an Expectation Suite?",
+      "a": "Great Expectations is a Python data quality library. An Expectation Suite is a named collection of expectations — declarative assertions about data, such as `expect_column_values_to_not_be_null` or `expect_column_max_to_be_between`. Suites are validated against DataFrames or SQL tables in CI or pipeline runs, producing HTML data docs as output."
+    },
+    {
+      "id": 42,
+      "q": "What is data observability and how does it differ from data quality testing?",
+      "a": "Data quality testing uses pre-written rules to check known expectations. Data observability uses ML-based anomaly detection to automatically surface unexpected changes in row counts, distributions, freshness, schema, or null rates — catching issues that no one thought to write a rule for. Monte Carlo and Anomalo are common data observability platforms."
+    },
+    {
+      "id": 43,
+      "q": "What is a feature store and what two consistency problems does it solve?",
+      "a": "A feature store centralizes feature computation and storage for ML. It solves train-serve skew (features computed differently at training time vs. inference time) by using a single definition for both. It also solves feature duplication — without a store, the same feature (e.g., 30-day average spend) is often re-implemented independently across multiple teams."
+    },
+    {
+      "id": 44,
+      "q": "What is the difference between the online store and offline store in a feature store like Feast?",
+      "a": "The offline store (e.g., BigQuery, Parquet on S3) holds the full historical feature values and is used for training dataset generation. The online store (e.g., Redis, Bigtable) holds only the latest feature values and is used for low-latency inference — typically returning a feature vector in under 10 ms."
+    },
+    {
+      "id": 45,
+      "q": "What is reverse ETL and what business problem does it address?",
+      "a": "Reverse ETL syncs transformed warehouse data back into operational systems like CRMs, marketing automation tools, or customer success platforms. It addresses the problem that insights computed in the warehouse (e.g., customer health scores, churn risk) are invisible to the business teams whose tools they should inform."
+    },
+    {
+      "id": 46,
+      "q": "What is Avro and why is it commonly used for Kafka messages rather than Parquet?",
+      "a": "Avro is a row-based binary serialization format with a JSON schema definition. It is compact and supports schema evolution (adding/removing fields with defaults). Parquet is columnar and optimized for analytics scans — it is poor for single-message serialization. Avro's row-oriented layout is ideal for individually serializing and deserializing Kafka events."
+    },
+    {
+      "id": 47,
+      "q": "What is a Schema Registry and why is it important in a Kafka-based platform?",
+      "a": "A Schema Registry (e.g., Confluent Schema Registry) stores and versions Avro, JSON Schema, or Protobuf schemas for Kafka topics. Producers register a schema before writing; consumers retrieve it by ID to deserialize messages. It enforces schema compatibility rules (backward, forward, full), preventing producers from making breaking changes that crash consumers."
+    },
+    {
+      "id": 48,
+      "q": "What does MPP mean in the context of a data warehouse?",
+      "a": "MPP (Massively Parallel Processing) means the warehouse automatically distributes query execution across many compute nodes. Each node processes a portion of the data in parallel, with the coordinator aggregating results. This allows queries over terabytes of data to return in seconds by scaling horizontally rather than vertically."
+    },
+    {
+      "id": 49,
+      "q": "What is workload management (WLM) in a cloud warehouse and why does it matter?",
+      "a": "WLM assigns queries to queues with defined concurrency limits, memory allocations, and priorities. It matters because without it, a single expensive ad-hoc query can consume all warehouse resources and starve dashboard queries. WLM lets platform teams guarantee SLAs for critical workloads while still allowing exploratory queries to run."
+    },
+    {
+      "id": 50,
+      "q": "What is Databricks Unity Catalog and what gap does it fill?",
+      "a": "Unity Catalog is Databricks' unified governance layer that provides centralized access control, auditing, lineage, and data discovery across all Databricks workspaces. It fills the gap where each workspace previously had its own isolated metastore (Hive metastore), making cross-workspace data sharing, consistent RBAC, and column-level lineage impossible to manage at scale."
+    },
+    {
+      "id": 51,
+      "q": "What is the difference between Redshift Spectrum and a conventional Redshift table?",
+      "a": "Conventional Redshift tables store data in Redshift's own managed storage, optimized for the warehouse's columnar, compressed format. Redshift Spectrum queries Parquet or ORC files directly in S3 without loading them, using Redshift's compute nodes to push down filters and projections. It enables a lakehouse-style query pattern without data movement but at higher per-query cost."
+    },
+    {
+      "id": 52,
+      "q": "What is BigQuery's slot-based pricing model and how does it affect query planning?",
+      "a": "BigQuery allocates query compute in units called slots (virtual CPUs). On-demand pricing charges per byte scanned; capacity pricing (reservations) purchases a fixed number of slots. Platform engineers must balance slot reservations across workloads — too few and queries queue; too many and you overpay. Understanding slot consumption guides decisions about query optimization, partitioning, and scheduling."
+    },
+    {
+      "id": 53,
+      "q": "What is OpenLineage and why does it matter for multi-tool platforms?",
+      "a": "OpenLineage is an open standard for emitting lineage events as a platform-agnostic JSON payload when jobs run. It matters because lineage is otherwise siloed — Spark knows its lineage, dbt knows its lineage, Airflow knows its DAG, but they don't share a common language. OpenLineage creates a unified lineage graph across tools, enabling end-to-end column-level tracing through Spark, dbt, and SQL warehouse queries."
+    },
+    {
+      "id": 54,
+      "q": "What is schema evolution and what types of changes are considered backward-compatible?",
+      "a": "Schema evolution is the ability to change a table's schema over time without breaking existing consumers. Backward-compatible changes are safe: adding a nullable column (consumers that don't reference it continue working) and widening a numeric type (e.g., INT to BIGINT). Breaking changes — renaming a column, dropping a column, narrowing a type — require coordinated migration."
+    },
+    {
+      "id": 55,
+      "q": "What is a copy-on-write (COW) vs. merge-on-read (MOR) table type in Apache Hudi?",
+      "a": "In COW, every upsert rewrites entire Parquet files — reads are fast because files are always clean Parquet, but writes are expensive. In MOR, upserts write small delta log files alongside the base Parquet files — writes are fast and cheap, but reads must merge the base and log files on the fly, adding read-time overhead. COW suits read-heavy workloads; MOR suits high-frequency upsert workloads."
+    },
+    {
+      "id": 56,
+      "q": "What is hidden partitioning in Apache Iceberg and what problem does it solve?",
+      "a": "Iceberg's hidden partitioning allows partition logic (e.g., truncate a timestamp to month) to be defined in the table spec rather than embedded in the physical directory path. Queries do not need to filter on the partition column — the engine infers it from the predicate automatically. This solves the problem where users must remember to add `WHERE year=2024 AND month=6` to avoid full scans."
+    },
+    {
+      "id": 57,
+      "q": "What is a semantic layer and why do platform teams build one?",
+      "a": "A semantic layer is a centralized definition of business metrics (revenue, DAU, churn rate) expressed in a tool-agnostic way, sitting between the warehouse and BI tools. Platform teams build one to ensure that every tool and team calculates the same metrics identically, eliminating the common problem of different dashboards showing different numbers for 'revenue'."
+    },
+    {
+      "id": 58,
+      "q": "How does Apache Beam differ from Spark or Flink, and when would you choose it?",
+      "a": "Apache Beam is a unified programming model with pluggable runners — the same pipeline code can execute on Flink, Spark, Samza, or Google Dataflow by swapping the runner. You would choose Beam when portability across execution engines is a requirement, or when deploying to Google Cloud where Dataflow (the managed Beam runner) provides autoscaling and serverless execution with no cluster management."
+    },
+    {
+      "id": 59,
+      "q": "What is DuckDB and why has it become popular in the modern data stack?",
+      "a": "DuckDB is an in-process analytical database engine — it runs inside a Python process, notebook, or CLI with no server to manage. It uses a vectorized, columnar execution engine and can query Parquet files, CSV, JSON, and remote object storage directly. It has become popular for local development, lightweight analytics, and replacing Pandas for medium-scale DataFrame work because it is dramatically faster and has full SQL support."
+    },
+    {
+      "id": 60,
+      "q": "At a Staff Engineer level, how do you decide whether to build a shared data platform abstraction versus letting teams own their own pipelines?",
+      "a": "The decision hinges on the duplication cost versus the abstraction tax. If multiple teams are solving the same problem independently (CDC ingestion, quality checking, schema registration), a shared primitive reduces total cost and enforces standards. But if each team's problem is genuinely different, a forced abstraction creates a central bottleneck, slows delivery, and produces a lowest-common-denominator API that no team is happy with. The signal to centralize is repeated convergence on the same solution; the signal to stay decentralized is divergent requirements."
+    }
+  ]
+}

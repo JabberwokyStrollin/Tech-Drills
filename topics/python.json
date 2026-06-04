@@ -1,0 +1,309 @@
+{
+  "topic_id": "python",
+  "topic_label": "Python",
+  "topic_color": "#3776AB",
+  "tags": ["language", "backend", "data-engineering", "ml", "algorithms"],
+  "overview_md": "## What Is Python?\n\n**Python** is a high-level, interpreted, general-purpose programming language created by Guido van Rossum and first released in 1991. It emphasizes readability and simplicity, using indentation to define code blocks instead of braces. Python is dynamically typed, meaning variable types are determined at runtime rather than at compile time.\n\n## The Python Interpreter and Execution Model\n\nPython source files (`.py`) are compiled to **bytecode** — a lower-level, platform-independent representation — stored in `.pyc` files inside `__pycache__`. The **CPython** interpreter (the reference implementation written in C) then executes that bytecode on the **PVM** (Python Virtual Machine). Other implementations include PyPy (JIT-compiled for speed), Jython (runs on the JVM), and MicroPython (for microcontrollers).\n\nThe **GIL** (Global Interpreter Lock) is a mutex in CPython that allows only one thread to execute Python bytecode at a time, limiting true CPU-parallelism in multi-threaded programs.\n\n## Data Types and Variables\n\nPython's built-in data types include:\n\n- **int** — arbitrary-precision integers: `x = 42`\n- **float** — IEEE 754 double-precision: `pi = 3.14`\n- **complex** — complex numbers: `z = 2 + 3j`\n- **bool** — subclass of int; `True` and `False`\n- **str** — immutable Unicode text: `name = \"Alice\"`\n- **bytes** / **bytearray** — raw byte sequences\n- **list** — mutable ordered sequence: `[1, 2, 3]`\n- **tuple** — immutable ordered sequence: `(1, 2, 3)`\n- **set** / **frozenset** — unordered unique elements\n- **dict** — key-value mapping: `{\"a\": 1}`\n- **NoneType** — the singleton `None`\n\nVariables are **references** (names bound to objects), not typed containers. Reassigning a name rebinds it to a new object.\n\n## Mutability and Identity\n\n**Mutable** objects (list, dict, set, bytearray) can be changed in place. **Immutable** objects (int, float, str, tuple, frozenset) cannot. The `is` operator tests object identity (same memory address via `id()`), while `==` tests value equality. Small integers and interned strings are cached, which can make `is` return `True` unexpectedly — always use `==` for value comparisons.\n\n## Control Flow\n\n```python\n# if / elif / else\nif x > 0:\n    print(\"positive\")\nelif x == 0:\n    print(\"zero\")\nelse:\n    print(\"negative\")\n\n# for loop over any iterable\nfor item in [1, 2, 3]:\n    print(item)\n\n# while loop\nwhile condition:\n    do_something()\n\n# match statement (Python 3.10+, structural pattern matching)\nmatch command:\n    case \"quit\":\n        quit()\n    case \"go\" | \"move\":\n        move()\n    case _:\n        print(\"unknown\")\n```\n\n`break` exits the nearest enclosing loop; `continue` skips to the next iteration; `else` on a loop runs if the loop completed without `break`.\n\n## Functions\n\n**Functions** are first-class objects — they can be assigned, passed as arguments, and returned from other functions.\n\n```python\ndef greet(name: str, greeting: str = \"Hello\") -> str:\n    return f\"{greeting}, {name}!\"\n\n# *args collects extra positional args as a tuple\n# **kwargs collects extra keyword args as a dict\ndef variadic(*args, **kwargs):\n    print(args, kwargs)\n```\n\n**Lambda** expressions create anonymous single-expression functions: `square = lambda x: x ** 2`.\n\n**Type hints** (PEP 484) annotate parameter and return types for static analysis tools like mypy but are not enforced at runtime.\n\n## Scoping and Closures\n\nPython uses **LEGB** scope resolution: Local → Enclosing → Global → Built-in. `global` and `nonlocal` keywords let inner functions modify outer-scope variables.\n\nA **closure** is a function that captures variables from its enclosing scope:\n\n```python\ndef make_adder(n):\n    def adder(x):\n        return x + n   # n is captured from enclosing scope\n    return adder\n\nadd5 = make_adder(5)\nadd5(3)  # 8\n```\n\n## Comprehensions and Generators\n\n**List comprehensions** provide a concise way to build lists:\n```python\nsquares = [x**2 for x in range(10) if x % 2 == 0]\n```\n\n**Dict and set comprehensions** follow the same pattern:\n```python\nword_len = {w: len(w) for w in words}\nunique_lens = {len(w) for w in words}\n```\n\n**Generator expressions** use `()` and produce values lazily, one at a time, without building a full list in memory:\n```python\ntotal = sum(x**2 for x in range(10**6))  # never materializes the list\n```\n\n**Generator functions** use `yield` to pause and resume execution:\n```python\ndef fibonacci():\n    a, b = 0, 1\n    while True:\n        yield a\n        a, b = b, a + b\n```\n\n## Decorators\n\nA **decorator** is a callable that wraps another callable to extend or modify its behavior, applied with `@` syntax.\n\n```python\nimport functools\n\ndef log_call(func):\n    @functools.wraps(func)  # preserves __name__, __doc__\n    def wrapper(*args, **kwargs):\n        print(f\"Calling {func.__name__}\")\n        return func(*args, **kwargs)\n    return wrapper\n\n@log_call\ndef add(a, b):\n    return a + b\n```\n\n`functools.wraps` copies metadata from the wrapped function. Decorators can themselves accept arguments by adding another layer of nesting (**decorator factories**).\n\n## Classes and Object-Oriented Programming\n\nPython supports **OOP** (Object-Oriented Programming) with classes, inheritance, and polymorphism.\n\n```python\nclass Animal:\n    species_count = 0  # class variable shared by all instances\n\n    def __init__(self, name: str):\n        self.name = name          # instance variable\n        Animal.species_count += 1\n\n    def speak(self) -> str:\n        raise NotImplementedError\n\n    def __repr__(self) -> str:\n        return f\"Animal({self.name!r})\"\n\nclass Dog(Animal):\n    def speak(self) -> str:\n        return \"Woof\"\n```\n\n**Dunder (double-underscore) methods** — also called **magic methods** or **special methods** — customize behavior: `__init__`, `__repr__`, `__str__`, `__eq__`, `__lt__`, `__hash__`, `__len__`, `__getitem__`, `__enter__`/`__exit__`, etc.\n\n**Multiple inheritance** is supported; Python uses **MRO** (Method Resolution Order) via the C3 linearization algorithm, inspectable with `ClassName.__mro__`.\n\n## Properties and Descriptors\n\n`@property` turns a method into a managed attribute, enabling computed or validated access:\n\n```python\nclass Circle:\n    def __init__(self, radius):\n        self._radius = radius\n\n    @property\n    def radius(self):\n        return self._radius\n\n    @radius.setter\n    def radius(self, value):\n        if value < 0:\n            raise ValueError(\"Radius cannot be negative\")\n        self._radius = value\n```\n\nUnder the hood, `property` is a **descriptor** — an object implementing `__get__`, `__set__`, or `__delete__` — the same protocol used by `classmethod` and `staticmethod`.\n\n## Data Classes and Named Tuples\n\n**dataclasses** (Python 3.7+, `@dataclass`) auto-generate `__init__`, `__repr__`, and `__eq__` from annotated class fields:\n\n```python\nfrom dataclasses import dataclass, field\n\n@dataclass(order=True, frozen=True)\nclass Point:\n    x: float\n    y: float\n    tags: list = field(default_factory=list, compare=False)\n```\n\n`frozen=True` makes instances immutable (and hashable). `typing.NamedTuple` provides a typed, immutable alternative that inherits from tuple.\n\n## Iterators and the Iterator Protocol\n\nAn **iterable** is any object with `__iter__`. An **iterator** is an object with both `__iter__` and `__next__`; calling `__next__` returns the next value or raises `StopIteration`. `for` loops call these implicitly.\n\nThe `itertools` module provides composable iterator building blocks: `chain`, `islice`, `groupby`, `product`, `combinations`, `permutations`, `cycle`, `accumulate`, and more.\n\n## Context Managers\n\nA **context manager** controls resource setup and teardown via `__enter__` and `__exit__`, used with the `with` statement:\n\n```python\nwith open(\"file.txt\") as f:\n    data = f.read()  # file is closed automatically even if an exception occurs\n```\n\n`contextlib.contextmanager` lets you write a generator-based context manager without a full class:\n\n```python\nfrom contextlib import contextmanager\n\n@contextmanager\ndef timer():\n    import time\n    start = time.perf_counter()\n    yield\n    print(f\"Elapsed: {time.perf_counter() - start:.3f}s\")\n```\n\n## Exceptions and Error Handling\n\n```python\ntry:\n    result = risky_operation()\nexcept ValueError as e:\n    handle(e)\nexcept (TypeError, KeyError):\n    handle_multiple()\nexcept Exception:\n    log_and_reraise()\nelse:\n    # runs only if no exception was raised\n    process(result)\nfinally:\n    # always runs\n    cleanup()\n```\n\nCustom exceptions should subclass `Exception` (not `BaseException`). Use `raise ... from original` to chain exceptions and preserve context.\n\n## Modules, Packages, and Imports\n\nA **module** is any `.py` file. A **package** is a directory with an `__init__.py` (or an **implicit namespace package** without one, PEP 420). `import` executes module code on first import and caches it in `sys.modules`.\n\nImport styles:\n```python\nimport os                         # absolute import\nfrom pathlib import Path          # import specific name\nfrom . import sibling             # relative import (inside a package)\nimport importlib; importlib.reload(mod)  # force re-execution\n```\n\n## The Standard Library Highlights\n\n- **`pathlib`** — object-oriented filesystem paths\n- **`collections`** — `Counter`, `defaultdict`, `deque`, `OrderedDict`, `namedtuple`\n- **`functools`** — `lru_cache`, `partial`, `reduce`, `wraps`, `cached_property`\n- **`itertools`** — lazy iterator combinators\n- **`typing`** — type hint primitives (`Optional`, `Union`, `List`, `Dict`, `TypeVar`, `Protocol`, `TypedDict`)\n- **`abc`** — `ABC` and `abstractmethod` for abstract base classes\n- **`dataclasses`** — auto-generated boilerplate for data containers\n- **`contextlib`** — context manager utilities\n- **`threading`** / **`multiprocessing`** — concurrency and parallelism\n- **`asyncio`** — event-loop-based async I/O\n- **`subprocess`** — spawn and communicate with processes\n- **`json`**, **`csv`**, **`xml`**, **`sqlite3`** — serialization and storage\n- **`logging`** — structured, leveled application logging\n- **`unittest`** / **`doctest`** — built-in testing frameworks\n\n## Concurrency: Threading, Multiprocessing, and Asyncio\n\n**Threading** (`threading` module) runs multiple threads in the same process. Due to the GIL, CPU-bound work does not benefit; threading shines for **I/O-bound** tasks.\n\n**Multiprocessing** (`multiprocessing` module) spawns separate processes, each with its own GIL and memory space, enabling true CPU parallelism. `ProcessPoolExecutor` (from `concurrent.futures`) provides a higher-level API.\n\n**asyncio** uses an **event loop** and **coroutines** (`async def`) to multiplex many I/O-bound tasks on a single thread without the overhead of threads:\n\n```python\nimport asyncio\n\nasync def fetch(url: str) -> str:\n    await asyncio.sleep(1)  # non-blocking wait\n    return f\"data from {url}\"\n\nasync def main():\n    results = await asyncio.gather(\n        fetch(\"https://a.com\"),\n        fetch(\"https://b.com\"),\n    )\n    print(results)\n\nasyncio.run(main())\n```\n\n`async for` and `async with` support asynchronous iteration and context managers.\n\n## Memory Management and Garbage Collection\n\nCPython uses **reference counting** as the primary memory management strategy — each object tracks how many names reference it and is freed when the count hits zero. A supplementary **cyclic garbage collector** (`gc` module) handles reference cycles. `sys.getrefcount()` returns an object's reference count.\n\n**`__slots__`** replaces the per-instance `__dict__` with a fixed-size array, reducing memory footprint for classes with many instances.\n\n**Weak references** (`weakref` module) reference objects without incrementing the reference count, useful for caches.\n\n## Performance and Profiling\n\n- **`timeit`** — micro-benchmarks for small code snippets\n- **`cProfile`** / **`profile`** — function-level call profiling\n- **`line_profiler`** (third-party) — line-by-line timing\n- **`memory_profiler`** (third-party) — line-by-line memory usage\n- **`dis`** module — disassemble bytecode to understand interpreter overhead\n\nKey optimization strategies: use built-in functions and data structures (implemented in C), prefer generators over large lists, minimize attribute lookups in hot loops, use `numpy` for numerical work, and consider Cython or Numba for CPU-bound bottlenecks.\n\n## Packaging and Dependency Management\n\n**`pip`** is the standard package installer. **`venv`** creates isolated virtual environments. **`pyproject.toml`** (PEP 518/621) is the modern project metadata standard, replacing `setup.py`. Tools include:\n\n- **Poetry** — dependency resolution, lock files, and publishing\n- **Hatch** — modern build and environment management\n- **uv** — extremely fast resolver and installer written in Rust\n- **pip-tools** — `pip-compile` generates pinned `requirements.txt` from high-level specs\n\n**Wheels** (`.whl`) are pre-built binary distributions that install without compilation.\n\n## Testing\n\n**pytest** is the de facto standard test runner. Key features: auto-discovery of `test_*.py` files, **fixtures** for dependency injection and setup/teardown, parametrize for table-driven tests, and a rich plugin ecosystem.\n\n```python\nimport pytest\n\n@pytest.fixture\ndef db():\n    conn = connect()\n    yield conn\n    conn.close()\n\n@pytest.mark.parametrize(\"x,expected\", [(2, 4), (3, 9)])\ndef test_square(x, expected):\n    assert x**2 == expected\n```\n\n`unittest.mock.patch` and `MagicMock` allow replacing dependencies with controlled fakes during tests.\n\n## Type System and Static Analysis\n\nPython's type system (PEP 484 onward) supports **generics** (`List[int]`, `Dict[str, Any]`), **`Optional[T]`** (equivalent to `T | None`), **`Union`**, **`TypeVar`**, **`Protocol`** (structural subtyping — duck typing made explicit), and **`TypedDict`**.\n\nPython 3.10+ allows union syntax `X | Y` directly. `typing.get_type_hints()` resolves annotations at runtime.\n\nStatic checkers: **mypy** (original), **pyright** (Microsoft, powers Pylance), **pyrefly** (Meta). **Ruff** is a fast all-in-one linter and formatter.\n\n## Python for Data Engineering\n\nPython is the dominant language in data engineering. Key libraries:\n\n- **pandas** — `DataFrame`-based in-memory data manipulation\n- **polars** — Rust-backed lazy/eager DataFrame library, much faster than pandas for large datasets\n- **Apache Spark (PySpark)** — distributed processing on clusters via the Python API\n- **Apache Flink (PyFlink)** — stateful stream processing\n- **SQLAlchemy** — ORM and SQL toolkit\n- **Great Expectations / Soda Core** — data quality and validation\n- **Airflow / Prefect / Dagster** — workflow orchestration (DAGs)\n\n## Python for Machine Learning\n\n- **NumPy** — N-dimensional arrays and mathematical primitives\n- **scikit-learn** — classical ML algorithms, pipelines, cross-validation\n- **PyTorch** — dynamic computation graphs, dominant in research\n- **TensorFlow / Keras** — production ML, especially at scale\n- **Hugging Face Transformers** — pretrained LLMs and NLP pipelines\n- **MLflow / Weights & Biases** — experiment tracking\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What does it mean that Python is dynamically typed?",
+      "a": "Variable types are checked at runtime rather than at compile time; a name can be rebound to objects of different types during execution. This provides flexibility but means type errors surface only when the problematic code actually runs."
+    },
+    {
+      "id": 2,
+      "q": "What is bytecode and where does CPython store it?",
+      "a": "Bytecode is a lower-level, platform-independent intermediate representation of Python source code that the Python Virtual Machine executes. CPython compiles `.py` files to bytecode and caches it as `.pyc` files inside the `__pycache__` directory."
+    },
+    {
+      "id": 3,
+      "q": "What is the GIL and why does it matter for multi-threaded Python programs?",
+      "a": "The GIL (Global Interpreter Lock) is a mutex in CPython that permits only one thread to execute Python bytecode at a time. This means CPU-bound multi-threaded programs cannot achieve true parallelism; use `multiprocessing` or async I/O for parallelism in those cases."
+    },
+    {
+      "id": 4,
+      "q": "What is the difference between `is` and `==` in Python?",
+      "a": "`is` tests identity — whether two names refer to the exact same object in memory (compares `id()`). `==` tests value equality using the object's `__eq__` method. Always use `==` for value comparisons; `is` is mainly for singletons like `None`."
+    },
+    {
+      "id": 5,
+      "q": "Why can a tuple be used as a dictionary key but a list cannot?",
+      "a": "Dictionary keys must be hashable, requiring the object to have a stable `__hash__`. Tuples are immutable, so their hash can be computed once and stays valid. Lists are mutable; allowing them as keys would break the hash invariant if the list were modified after insertion."
+    },
+    {
+      "id": 6,
+      "q": "What does LEGB stand for in Python scoping?",
+      "a": "LEGB describes the order Python searches for a name: Local (current function), Enclosing (any enclosing function scopes, inner to outer), Global (module level), and Built-in (builtins module). Python stops at the first scope where the name is found."
+    },
+    {
+      "id": 7,
+      "q": "What is a closure and when would you use one?",
+      "a": "A closure is a nested function that captures and retains references to variables from its enclosing scope, even after the outer function has returned. Closures are useful for creating function factories, maintaining state without a class, and implementing decorators."
+    },
+    {
+      "id": 8,
+      "q": "How does a generator function differ from a regular function?",
+      "a": "A generator function contains one or more `yield` statements; calling it returns a generator object without executing the body. Each call to `next()` on the generator runs until the next `yield`, pausing execution and returning the yielded value. This enables lazy, memory-efficient iteration."
+    },
+    {
+      "id": 9,
+      "q": "What advantage does a generator expression have over a list comprehension?",
+      "a": "A generator expression produces values one at a time on demand without building the entire sequence in memory, making it far more memory-efficient for large or infinite sequences. It has the same syntax as a list comprehension but uses parentheses instead of brackets."
+    },
+    {
+      "id": 10,
+      "q": "What does `functools.wraps` do and why is it important in decorators?",
+      "a": "`functools.wraps` copies the wrapped function's `__name__`, `__doc__`, `__module__`, `__qualname__`, and `__annotations__` onto the wrapper. Without it, introspection tools, debuggers, and help systems see the wrapper's metadata instead of the original function's."
+    },
+    {
+      "id": 11,
+      "q": "How do `*args` and `**kwargs` work in function signatures?",
+      "a": "`*args` collects all extra positional arguments into a tuple, while `**kwargs` collects all extra keyword arguments into a dict. They allow functions to accept an arbitrary number of arguments, enabling wrappers and forwarding patterns."
+    },
+    {
+      "id": 12,
+      "q": "What is the difference between a class variable and an instance variable?",
+      "a": "A class variable is defined directly in the class body and is shared across all instances; modifying it on the class affects all instances that haven't overridden it. An instance variable is set via `self.name` in `__init__` (or elsewhere) and belongs uniquely to each object."
+    },
+    {
+      "id": 13,
+      "q": "Explain Python's MRO (Method Resolution Order) and the algorithm it uses.",
+      "a": "MRO defines the order Python searches base classes when looking up a method in an inheritance hierarchy. Python uses C3 linearization, which ensures each class appears before its parents and preserves the left-to-right order of bases. You can inspect it via `ClassName.__mro__` or `ClassName.mro()`."
+    },
+    {
+      "id": 14,
+      "q": "What are dunder methods and give three examples of their use.",
+      "a": "Dunder (double-underscore) methods are special methods that Python calls implicitly for built-in operations. `__len__` is called by `len()`, `__eq__` by `==`, and `__enter__`/`__exit__` by the `with` statement. They allow user-defined types to integrate seamlessly with Python syntax."
+    },
+    {
+      "id": 15,
+      "q": "How does the `@property` decorator work and what problem does it solve?",
+      "a": "`@property` turns a method into a managed attribute, allowing you to add validation or computation without changing the external API from `obj.x` to `obj.x()`. You can pair it with `@x.setter` and `@x.deleter` to control write and delete access as well."
+    },
+    {
+      "id": 16,
+      "q": "What is a descriptor in Python?",
+      "a": "A descriptor is any object that defines `__get__`, `__set__`, or `__delete__`. When an attribute lookup on a class finds a descriptor, Python calls these methods instead of returning the object directly. `property`, `classmethod`, and `staticmethod` are all implemented as descriptors."
+    },
+    {
+      "id": 17,
+      "q": "What does `frozen=True` do in a `@dataclass` and what does it enable?",
+      "a": "`frozen=True` makes the dataclass immutable by generating `__setattr__` and `__delattr__` that raise `FrozenInstanceError` on modification. It also auto-generates `__hash__`, making frozen dataclass instances usable as dictionary keys or set members."
+    },
+    {
+      "id": 18,
+      "q": "What is the iterator protocol in Python?",
+      "a": "An iterator must implement `__iter__` (returning itself) and `__next__` (returning the next value or raising `StopIteration`). Any object with `__iter__` is iterable; `for` loops call these methods implicitly without the user needing to invoke them directly."
+    },
+    {
+      "id": 19,
+      "q": "How does a context manager work and what are its two required methods?",
+      "a": "A context manager implements `__enter__`, which sets up the resource and optionally returns it, and `__exit__`, which receives exception info and tears down the resource regardless of whether an exception occurred. The `with` statement calls these automatically."
+    },
+    {
+      "id": 20,
+      "q": "When does the `else` clause of a `for` or `while` loop execute?",
+      "a": "The `else` clause runs only if the loop completed without hitting a `break` statement. It is commonly used to signal that a search loop finished without finding its target, avoiding a separate boolean flag variable."
+    },
+    {
+      "id": 21,
+      "q": "What is the difference between `raise Exception` and `raise Exception from original`?",
+      "a": "`raise Exception from original` sets the `__cause__` attribute on the new exception, explicitly chaining it to the original. This preserves the full causal chain in tracebacks. Using `raise Exception` alone creates an implicit chain via `__context__`, but the explicit form communicates intent more clearly."
+    },
+    {
+      "id": 22,
+      "q": "How does reference counting work in CPython's memory management?",
+      "a": "Every object maintains a count of how many names or data structures reference it. When a reference is created the count increments; when it's removed or goes out of scope it decrements. When the count reaches zero the object is immediately freed."
+    },
+    {
+      "id": 23,
+      "q": "Why doesn't reference counting alone handle all memory management in CPython?",
+      "a": "Reference cycles — where object A holds a reference to B and B holds a reference to A — keep both counts above zero forever even when no external reference exists. CPython's supplementary cyclic garbage collector (`gc` module) periodically detects and collects these cycles."
+    },
+    {
+      "id": 24,
+      "q": "What does `__slots__` do and when should you use it?",
+      "a": "`__slots__` replaces the per-instance `__dict__` with a fixed-layout array of slots, one per declared attribute. This reduces per-instance memory by roughly 40–60% and slightly speeds up attribute access; it is most valuable when creating millions of small objects."
+    },
+    {
+      "id": 25,
+      "q": "What is the difference between `threading` and `multiprocessing` for CPU-bound tasks?",
+      "a": "Due to the GIL, threads in CPython cannot run Python bytecode truly in parallel, so CPU-bound threaded code is effectively serialized. `multiprocessing` creates separate OS processes each with their own interpreter and GIL, enabling genuine CPU parallelism at the cost of higher overhead and no shared memory."
+    },
+    {
+      "id": 26,
+      "q": "What is an event loop in the context of asyncio?",
+      "a": "The event loop is a single-threaded scheduler that manages and dispatches coroutines, I/O callbacks, and timers. It runs one coroutine at a time but switches between them at `await` points where a task is waiting on I/O, achieving high concurrency without multiple threads."
+    },
+    {
+      "id": 27,
+      "q": "What is the difference between `async def` and a regular `def` function?",
+      "a": "A regular function runs synchronously and returns a value directly. An `async def` function is a coroutine; calling it returns a coroutine object without executing any code. The body runs only when the coroutine is awaited or scheduled on an event loop."
+    },
+    {
+      "id": 28,
+      "q": "How does `asyncio.gather` differ from awaiting coroutines sequentially?",
+      "a": "`asyncio.gather` runs all passed coroutines concurrently on the event loop, so their I/O waits overlap. Awaiting them sequentially means each completes before the next starts, producing total latency equal to the sum of all wait times. `gather` reduces that to roughly the maximum single wait time."
+    },
+    {
+      "id": 29,
+      "q": "What is `lru_cache` and what should you be careful about when using it?",
+      "a": "`functools.lru_cache` memoizes the return value of a function keyed on its arguments, using an LRU (Least Recently Used) cache of bounded size. Arguments must be hashable. Be careful with mutable default arguments, unbounded caches on large argument spaces, and functions with side effects that shouldn't be short-circuited."
+    },
+    {
+      "id": 30,
+      "q": "What is a `defaultdict` and how does it differ from a regular dict?",
+      "a": "`collections.defaultdict` takes a callable as its first argument; when a missing key is accessed, it calls that callable to create a default value and inserts it rather than raising `KeyError`. This simplifies grouping and accumulation patterns where you'd otherwise check for key existence first."
+    },
+    {
+      "id": 31,
+      "q": "What does `collections.Counter` do?",
+      "a": "`Counter` is a dict subclass for counting hashable objects. Pass it an iterable and it tallies occurrences; it also supports arithmetic operations like `+`, `-`, and `&` to combine counts, plus `.most_common(n)` to retrieve the top N elements."
+    },
+    {
+      "id": 32,
+      "q": "Explain the difference between `__repr__` and `__str__`.",
+      "a": "`__repr__` is intended for developers — it should return an unambiguous string that ideally could be passed to `eval()` to recreate the object. `__str__` is intended for end users and may be more human-readable. `print()` uses `__str__`; the REPL uses `__repr__`. If only `__repr__` is defined, `str()` falls back to it."
+    },
+    {
+      "id": 33,
+      "q": "How does Python's `import` system cache modules?",
+      "a": "On first import, Python locates, compiles, and executes the module, then stores the resulting module object in `sys.modules` keyed by its fully qualified name. Subsequent imports of the same module return the cached object without re-executing code."
+    },
+    {
+      "id": 34,
+      "q": "What is the purpose of `__init__.py` in a package?",
+      "a": "`__init__.py` marks a directory as a Python package and is executed when the package is first imported. It can expose a public API by importing submodule names into the package namespace, making `from package import name` work without specifying the submodule path."
+    },
+    {
+      "id": 35,
+      "q": "What is a `Protocol` in Python's type system and how does it differ from an ABC?",
+      "a": "A `Protocol` (PEP 544) defines structural subtyping: any class that implements the required methods and attributes satisfies the protocol without explicitly inheriting from it — this is static duck typing. An ABC (Abstract Base Class) uses nominal subtyping, requiring explicit registration or inheritance."
+    },
+    {
+      "id": 36,
+      "q": "What is the difference between `Optional[X]` and `X | None` in type hints?",
+      "a": "They are semantically identical: both express that a value can be either type `X` or `None`. `Optional[X]` is the older style from the `typing` module; `X | None` is the union syntax introduced in Python 3.10 and is now preferred for its brevity."
+    },
+    {
+      "id": 37,
+      "q": "What does `TypeVar` enable in Python's type system?",
+      "a": "`TypeVar` creates a generic type variable that allows a function or class to be written once but type-checked correctly across multiple types. For example, `T = TypeVar('T')` lets you write `def identity(x: T) -> T` so the return type is inferred to match the argument type exactly."
+    },
+    {
+      "id": 38,
+      "q": "What is structural pattern matching (match/case) and when was it introduced?",
+      "a": "Structural pattern matching, introduced in Python 3.10 (PEP 634), provides a `match` statement that compares a subject against a series of patterns. It can destructure sequences, mappings, class instances, and literals, going far beyond a simple switch statement."
+    },
+    {
+      "id": 39,
+      "q": "What is the walrus operator `:=` and give a typical use case?",
+      "a": "The walrus operator (PEP 572, Python 3.8+) is the assignment expression; it assigns a value and returns it in a single expression. A common use case is in `while` loops: `while chunk := f.read(8192):` reads a chunk and tests it for truthiness without a separate assignment line."
+    },
+    {
+      "id": 40,
+      "q": "How does `itertools.groupby` work and what must the input be?",
+      "a": "`itertools.groupby` groups consecutive elements of an iterable that share the same key as returned by the key function. The input must be sorted by the key first, because `groupby` only groups adjacent equal-key elements — it does not do a full hash-based grouping like SQL `GROUP BY`."
+    },
+    {
+      "id": 41,
+      "q": "What is `functools.partial` and when is it useful?",
+      "a": "`functools.partial` creates a new callable from an existing function with some arguments pre-filled. It is useful for adapting a function to an interface that expects fewer arguments — for example, creating a specialized version of a generic function for use as a callback or key function."
+    },
+    {
+      "id": 42,
+      "q": "Explain the difference between shallow copy and deep copy in Python.",
+      "a": "A shallow copy (`copy.copy`) creates a new container but the elements inside are the same objects as in the original. A deep copy (`copy.deepcopy`) recursively copies all nested objects. Modifying a mutable element in a shallow copy also modifies the original; a deep copy is fully independent."
+    },
+    {
+      "id": 43,
+      "q": "What is a `deque` and why might you prefer it over a list as a queue?",
+      "a": "`collections.deque` is a double-ended queue backed by a doubly linked list. Appending or popping from either end is O(1), whereas `list.insert(0, ...)` and `list.pop(0)` are O(n) because they shift all elements. `deque` is the correct structure when you need efficient FIFO or sliding-window operations."
+    },
+    {
+      "id": 44,
+      "q": "How does Python's `logging` module differ from print statements for production code?",
+      "a": "The `logging` module provides leveled output (DEBUG, INFO, WARNING, ERROR, CRITICAL), structured metadata (timestamp, module, line number), configurable handlers (files, syslog, network), and the ability to suppress low-level messages in production without modifying code. Print statements lack all of these and pollute stdout unconditionally."
+    },
+    {
+      "id": 45,
+      "q": "What is `pyproject.toml` and what has it replaced?",
+      "a": "`pyproject.toml` is the modern, PEP 518/621 standard for declaring build system requirements and project metadata in a single file. It replaces the older combination of `setup.py`, `setup.cfg`, and `MANIFEST.in`, and is supported by pip, Poetry, Hatch, and uv."
+    },
+    {
+      "id": 46,
+      "q": "What is the purpose of a virtual environment in Python?",
+      "a": "A virtual environment is an isolated directory containing its own Python interpreter and package installation target, preventing dependency conflicts between projects. Packages installed inside a venv don't affect the system Python or other venvs, enabling reproducible per-project dependency trees."
+    },
+    {
+      "id": 47,
+      "q": "How do pytest fixtures work and what makes them powerful?",
+      "a": "A pytest fixture is a function decorated with `@pytest.fixture` that provides a resource or precondition to test functions by name. Fixtures support dependency injection (fixtures can depend on other fixtures), parametrization, and teardown via `yield`. This composes more cleanly than `setUp`/`tearDown` in `unittest`."
+    },
+    {
+      "id": 48,
+      "q": "What does `unittest.mock.patch` do and how is it typically applied?",
+      "a": "`patch` temporarily replaces a named object in the module under test with a `MagicMock` during the test and restores the original afterward. It can be used as a decorator (`@patch('module.ClassName')`), a context manager, or called manually, making it straightforward to isolate units from their dependencies."
+    },
+    {
+      "id": 49,
+      "q": "Why is mutable default argument a common Python bug and how do you fix it?",
+      "a": "Default argument values are evaluated once when the `def` statement executes, not on each call. If the default is a mutable object like `[]` or `{}`, all calls that rely on the default share the same object and mutations persist across calls. The fix is to use `None` as the default and create the mutable object inside the function body."
+    },
+    {
+      "id": 50,
+      "q": "What is the `dis` module used for?",
+      "a": "The `dis` module disassembles Python bytecode into a human-readable listing of opcodes. It is useful for understanding exactly what the interpreter executes for a given code fragment, diagnosing performance bottlenecks, and learning how Python implements language features internally."
+    },
+    {
+      "id": 51,
+      "q": "How does `cProfile` differ from `timeit` for performance analysis?",
+      "a": "`cProfile` instruments an entire program or function call and reports the cumulative time spent in every function, call counts, and callers/callees — useful for finding where time is actually spent. `timeit` measures the wall-clock time of a small, specific code snippet in isolation, removing startup noise."
+    },
+    {
+      "id": 52,
+      "q": "What is PySpark and how does the Python API relate to the Spark execution engine?",
+      "a": "PySpark is the Python API for Apache Spark; Python code drives job construction but the actual distributed computation runs on the JVM-based Spark engine. The Python process communicates with the JVM via Py4J. For performance-critical UDFs (User-Defined Functions), Pandas UDFs (Arrow-based) avoid per-row serialization overhead."
+    },
+    {
+      "id": 53,
+      "q": "What is the difference between eager and lazy evaluation in pandas vs. polars?",
+      "a": "pandas executes operations immediately (eager), creating intermediate DataFrames at each step. polars supports a lazy API where operations are recorded as a logical plan and optimized together before execution — similar to Spark's logical/physical plan — reducing unnecessary passes over data."
+    },
+    {
+      "id": 54,
+      "q": "What is `__all__` in a module and what effect does it have?",
+      "a": "`__all__` is a list of strings defining the public API of a module. When a user does `from module import *`, only names listed in `__all__` are imported. It has no effect on explicit imports but serves as documentation of intended public symbols."
+    },
+    {
+      "id": 55,
+      "q": "How do you make a Python class unhashable?",
+      "a": "Define `__eq__` without defining `__hash__`; Python will then set `__hash__ = None`, making instances unhashable. Alternatively, explicitly set `__hash__ = None` in the class body. This is appropriate for mutable classes where hash stability cannot be guaranteed."
+    },
+    {
+      "id": 56,
+      "q": "What is the `abc.ABC` base class and `@abstractmethod` used for?",
+      "a": "`abc.ABC` (using ABCMeta as metaclass) lets you define abstract base classes. Methods decorated with `@abstractmethod` must be overridden in any concrete subclass; attempting to instantiate a class that leaves abstract methods unimplemented raises `TypeError`. This enforces interface contracts at instantiation time."
+    },
+    {
+      "id": 57,
+      "q": "What does `sys.getrefcount(obj)` return and why is the count higher than expected?",
+      "a": "`sys.getrefcount` returns the reference count of an object. The count is typically one higher than expected because passing `obj` to the function creates a temporary reference for the duration of the call. This is a normal CPython implementation detail."
+    },
+    {
+      "id": 58,
+      "q": "What is a weak reference and when would you use one?",
+      "a": "A weak reference (`weakref.ref`) points to an object without incrementing its reference count, so the object can be garbage-collected even while the weak reference exists. Accessing a dead weak reference returns `None`. Weak references are used in caches and observer patterns where you don't want to artificially extend object lifetimes."
+    },
+    {
+      "id": 59,
+      "q": "How do you implement a thread-safe singleton in Python?",
+      "a": "Use a class-level lock and double-checked locking: check whether the instance is `None`, acquire a `threading.Lock`, check again inside the lock, then create the instance. Alternatively, module-level objects are effectively singletons because modules are imported once and cached in `sys.modules`."
+    },
+    {
+      "id": 60,
+      "q": "At the Staff Engineer level, how would you decide between threads, multiprocessing, and asyncio for a new Python service?",
+      "a": "Use `asyncio` for services with many concurrent I/O-bound operations (HTTP, database, file) and low CPU work — it scales to thousands of concurrent connections on a single thread. Use `threading` when you need to parallelize I/O-bound work that uses blocking libraries not compatible with asyncio. Use `multiprocessing` (or a process pool behind a message queue) for CPU-intensive work where you need true parallelism across cores, accepting the IPC overhead and memory isolation trade-off."
+    }
+  ]
+}

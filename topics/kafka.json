@@ -1,0 +1,305 @@
+{
+  "topic_id": "kafka",
+  "topic_label": "Apache Kafka",
+  "topic_color": "#1a1a2e",
+  "tags": [
+    "backend",
+    "data-engineering",
+    "streaming",
+    "distributed-systems",
+    "infrastructure"
+  ],
+  "overview_md": "# Apache Kafka\n\n## What Is Kafka?\n\n**Apache Kafka** is an open-source distributed event streaming platform originally developed at LinkedIn and donated to the Apache Software Foundation in 2011. It is designed to handle high-throughput, fault-tolerant, real-time data feeds. At its core, Kafka acts as a **durable, ordered log** — a commit log that multiple producers can write to and multiple consumers can read from, independently and at their own pace.\n\nKafka is commonly used for:\n- Real-time analytics pipelines\n- Event sourcing and CQRS (Command Query Responsibility Segregation) architectures\n- Log aggregation\n- Stream processing with tools like Apache Flink, Apache Spark Structured Streaming, or Kafka Streams\n- Decoupling microservices\n\n---\n\n## Core Concepts\n\n### Events and Messages\n\nAn **event** (also called a **message** or **record**) is the fundamental unit of data in Kafka. Each record consists of:\n- **Key** — optional; used for partitioning and compaction\n- **Value** — the actual payload (bytes)\n- **Timestamp** — when the event was created or ingested\n- **Headers** — optional key-value metadata\n\n### Topics\n\nA **topic** is a named, ordered, and durable stream of records. Think of it as a named log file. Topics are:\n- **Multi-producer**: any number of producers can write to the same topic\n- **Multi-consumer**: any number of consumer groups can read from the same topic independently\n- **Durable**: records are stored on disk for a configurable retention period (time-based or size-based)\n\n```\n# Example: creating a topic with the CLI\nkafka-topics.sh --create \\\n  --bootstrap-server localhost:9092 \\\n  --replication-factor 3 \\\n  --partitions 12 \\\n  --topic user-events\n```\n\n### Partitions\n\nEach topic is split into one or more **partitions**. A partition is an ordered, immutable sequence of records that is continually appended to. Key properties:\n- Each record within a partition has a unique sequential ID called an **offset**\n- Ordering is guaranteed **within** a partition, but **not** across partitions\n- Partitions are the unit of parallelism — more partitions allow more consumers to read in parallel\n- A record's partition assignment is determined by its key (via a configurable **partitioner**). If no key is provided, the default partitioner round-robins or uses sticky batching.\n\n```\nTopic: user-events\n  Partition 0: [offset 0] [offset 1] [offset 2] ...\n  Partition 1: [offset 0] [offset 1] [offset 2] ...\n  Partition 2: [offset 0] [offset 1] [offset 2] ...\n```\n\n### Offsets\n\nAn **offset** is a monotonically increasing integer that uniquely identifies a record within a partition. Consumers track their progress by committing offsets — either automatically or manually. Kafka itself stores committed offsets in an internal topic called `__consumer_offsets`.\n\n---\n\n## Brokers and the Kafka Cluster\n\nA **broker** is a single Kafka server process. A **Kafka cluster** is a group of brokers working together. Each broker:\n- Stores a subset of the partitions for all topics\n- Handles producer writes and consumer reads for the partitions it leads\n- Replicates partitions to peer brokers for fault tolerance\n\n### Leaders and Followers (Replicas)\n\nFor each partition, one broker is elected the **leader** and zero or more others are **followers** (also called **replicas**). All reads and writes for a partition go through the leader. Followers passively replicate the leader's log.\n\nThe **replication factor** controls how many copies of each partition exist across the cluster. A replication factor of 3 means one leader and two followers.\n\n### ISR — In-Sync Replicas\n\nISR (In-Sync Replicas) is the set of replicas that are fully caught up with the leader. Only replicas in the ISR are eligible to be elected as the new leader if the current leader fails. The `min.insync.replicas` broker/topic config controls the minimum ISR size required before a produce is acknowledged.\n\n---\n\n## ZooKeeper vs. KRaft\n\nHistorically, Kafka depended on **ZooKeeper** (a distributed coordination service) to manage cluster metadata, broker registration, leader election, and topic configuration. This created operational complexity.\n\nStarting with Kafka 2.8 (and becoming production-ready in Kafka 3.3), Kafka introduced **KRaft** (Kafka Raft) — a built-in consensus protocol that replaces ZooKeeper. In KRaft mode:\n- Metadata is stored in a special internal Kafka topic managed by a quorum of **controller** nodes\n- The cluster no longer requires a separate ZooKeeper ensemble\n- Startup and failover are faster\n- Kafka 4.0 removes ZooKeeper support entirely\n\n```\n# KRaft broker config snippet\nprocess.roles=broker,controller\nnode.id=1\ncontroller.quorum.voters=1@host1:9093,2@host2:9093,3@host3:9093\n```\n\n---\n\n## Producers\n\nA **producer** is a client that publishes records to Kafka topics.\n\n### Producer Acknowledgments (`acks`)\n\nThe `acks` config controls durability:\n- `acks=0` — fire and forget; no acknowledgment waited for\n- `acks=1` — leader writes to its local log and acknowledges; followers may not have it yet\n- `acks=all` (or `-1`) — leader waits for all ISR replicas to acknowledge; strongest durability guarantee\n\n### Idempotent Producer\n\nWhen `enable.idempotence=true`, Kafka assigns each producer a **PID** (Producer ID) and sequence numbers per partition. This guarantees **exactly-once delivery** at the producer level — duplicate network retries will not result in duplicate records.\n\n### Transactions\n\nKafka supports **transactional producers** that can atomically write to multiple partitions and topics. This is the foundation of exactly-once semantics (EOS) in stream processing.\n\n```java\nproducer.initTransactions();\ntry {\n    producer.beginTransaction();\n    producer.send(new ProducerRecord<>(\"topic-a\", key, value));\n    producer.send(new ProducerRecord<>(\"topic-b\", key, value));\n    producer.commitTransaction();\n} catch (Exception e) {\n    producer.abortTransaction();\n}\n```\n\n### Batching and Compression\n\nProducers buffer records into **batches** before sending to reduce network overhead. Key configs:\n- `batch.size` — max bytes per batch per partition\n- `linger.ms` — how long to wait for a batch to fill before sending\n- `compression.type` — `none`, `gzip`, `snappy`, `lz4`, or `zstd`\n\n---\n\n## Consumers\n\nA **consumer** reads records from one or more partitions of one or more topics.\n\n### Consumer Groups\n\nA **consumer group** is a set of consumers that cooperate to consume a topic. Kafka assigns each partition to exactly one consumer in the group at any time. This provides:\n- **Load balancing** — work is distributed across group members\n- **Fault tolerance** — if a consumer dies, its partitions are reassigned\n\nMultiple independent consumer groups can all read the same topic with their own offsets — the data is not removed when one group reads it.\n\n### Partition Assignment Strategies\n\n- **RangeAssignor** — assigns contiguous ranges of partitions per topic per consumer\n- **RoundRobinAssignor** — distributes partitions round-robin across consumers\n- **StickyAssignor** — minimizes partition movement on rebalance\n- **CooperativeStickyAssignor** — incremental cooperative rebalancing (preferred for production; avoids stop-the-world rebalances)\n\n### Rebalancing\n\nA **rebalance** happens when a consumer joins or leaves a group, or when topic partitions change. During a classic (eager) rebalance, all consumers stop consuming while partitions are reassigned — this is the \"stop-the-world\" problem. **Cooperative rebalancing** (introduced in Kafka 2.4) revokes only the partitions that need to move, allowing other consumers to keep processing.\n\n### Offset Management\n\nConsumers commit offsets to record their progress. Options:\n- **Auto-commit** (`enable.auto.commit=true`) — commits periodically in the background; risk of duplicate processing after a crash\n- **Manual commit** — `commitSync()` or `commitAsync()` called explicitly after processing\n\nSemantic guarantees:\n- **At-least-once** — commit after processing; crashes may re-process\n- **At-most-once** — commit before processing; crashes may skip records\n- **Exactly-once** — requires idempotent consumers or transactional processing\n\n```java\nwhile (true) {\n    ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));\n    for (ConsumerRecord<String, String> record : records) {\n        process(record);\n    }\n    consumer.commitSync(); // manual commit after processing\n}\n```\n\n---\n\n## Log Storage and Retention\n\n### Segment Files\n\nKafka stores each partition as a series of **segment files** on disk. Each segment has a maximum size (`log.segment.bytes`) and an index file for offset lookups. Old segments are deleted or compacted based on retention policy.\n\n### Retention Policies\n\n- **Time-based** (`log.retention.ms`) — delete segments older than the threshold\n- **Size-based** (`log.retention.bytes`) — delete oldest segments when total size exceeds threshold\n- **Log compaction** (`log.cleanup.policy=compact`) — retains only the latest record per key; useful for changelog topics and materialized views\n\n### Log Compaction\n\nIn **log compaction**, Kafka's **log cleaner** thread periodically merges log segments and drops all but the latest record for each key. This gives consumers the ability to reconstruct the latest state of a keyed dataset without replaying the full history. A `null` value (tombstone) marks a key for deletion.\n\n---\n\n## Kafka Connect\n\n**Kafka Connect** is a framework for reliably streaming data between Kafka and external systems (databases, object stores, search indices, etc.) using reusable **connectors**.\n\n- **Source connector** — pulls data from an external system into Kafka\n- **Sink connector** — pushes data from Kafka into an external system\n- Connectors run in **workers** (distributed or standalone mode)\n- **SMT** (Single Message Transform) — lightweight transformations applied inline (e.g., field masking, routing, timestamp insertion)\n\nExample connectors: Debezium (CDC for databases), S3 Sink, JDBC Source, Elasticsearch Sink.\n\n```json\n{\n  \"name\": \"pg-source\",\n  \"config\": {\n    \"connector.class\": \"io.debezium.connector.postgresql.PostgresConnector\",\n    \"database.hostname\": \"postgres\",\n    \"database.port\": \"5432\",\n    \"database.user\": \"debezium\",\n    \"database.dbname\": \"mydb\",\n    \"table.include.list\": \"public.orders\"\n  }\n}\n```\n\n---\n\n## Kafka Streams\n\n**Kafka Streams** is a client library (not a separate cluster) for building stream processing applications that read from and write back to Kafka.\n\n### Key Abstractions\n\n- **KStream** — an unbounded stream of records; each record is independent\n- **KTable** — a changelog stream interpreted as a materialized table; each key has one current value\n- **GlobalKTable** — a KTable replicated across all stream tasks (useful for enrichment joins)\n- **Topology** — the DAG (Directed Acyclic Graph) of processing nodes\n\n### State Stores\n\nKafka Streams supports **stateful operations** (aggregations, joins, windowed counts) via embedded **state stores** backed by RocksDB. State is checkpointed to **changelog topics** in Kafka for fault tolerance.\n\n### Windowing\n\n- **Tumbling windows** — fixed-size, non-overlapping\n- **Hopping windows** — fixed-size, overlapping\n- **Session windows** — activity-based, variable length\n- **Sliding windows** — continuous windows defined by a time difference between records\n\n```java\nKStream<String, Long> clickStream = builder.stream(\"clicks\");\nKTable<Windowed<String>, Long> counts = clickStream\n    .groupByKey()\n    .windowedBy(TimeWindows.ofSizeWithNoGrace(Duration.ofMinutes(5)))\n    .count();\ncounts.toStream().to(\"click-counts\");\n```\n\n---\n\n## Schema Registry\n\nKafka records are raw bytes. A **Schema Registry** (e.g., Confluent Schema Registry) is a separate service that stores and versions schemas (Avro, Protobuf, or JSON Schema). Producers serialize records using a schema ID; consumers look up the schema to deserialize.\n\nBenefits:\n- Schema evolution with compatibility rules (BACKWARD, FORWARD, FULL)\n- Enforces contract between producers and consumers\n- Avoids embedding schemas in every message\n\n---\n\n## Exactly-Once Semantics (EOS)\n\nKafka supports end-to-end **EOS** (Exactly-Once Semantics) when:\n1. The producer uses idempotency (`enable.idempotence=true`) and transactions\n2. The consumer reads only committed records (`isolation.level=read_committed`)\n3. The stream processor (e.g., Kafka Streams) uses `processing.guarantee=exactly_once_v2`\n\nEOS adds latency and throughput overhead and should be used only when duplicate or lost records are genuinely unacceptable.\n\n---\n\n## Performance Tuning\n\n### Producer Tuning\n\n| Config | Effect |\n|--------|--------|\n| `batch.size` | Larger batches = higher throughput, higher latency |\n| `linger.ms` | Wait time to fill batches; trade latency for throughput |\n| `compression.type=lz4` | Reduces network and disk I/O |\n| `buffer.memory` | Total producer buffer; increase for high-volume producers |\n\n### Consumer Tuning\n\n| Config | Effect |\n|--------|--------|\n| `fetch.min.bytes` | Minimum data fetched per request; reduces CPU at low load |\n| `fetch.max.wait.ms` | Max wait for fetch.min.bytes to be met |\n| `max.poll.records` | Limits records per poll; tune to match processing time |\n| `max.poll.interval.ms` | Session timeout for slow consumers; must exceed processing time |\n\n### Broker Tuning\n\n- Use SSDs for `log.dirs` when possible\n- `num.io.threads` and `num.network.threads` should match CPU and I/O capacity\n- `log.flush.interval.messages` / `log.flush.interval.ms` — OS-level fsync; usually rely on replication for durability rather than frequent fsyncs\n- Monitor **under-replicated partitions** and **ISR shrink rate** as primary health signals\n\n---\n\n## Security\n\n### Authentication\n\n- **SSL/TLS** — encrypts data in transit; can also authenticate clients via client certificates\n- **SASL** (Simple Authentication and Security Layer) — pluggable auth mechanisms:\n  - `SASL/PLAIN` — username/password (TLS required)\n  - `SASL/SCRAM` — salted challenge-response (stronger than PLAIN)\n  - `SASL/GSSAPI` — Kerberos-based; used in enterprise/Hadoop environments\n  - `SASL/OAUTHBEARER` — OAuth 2.0 token-based\n\n### Authorization\n\n**ACL** (Access Control List) — Kafka's built-in authorization model. ACLs are stored in ZooKeeper (legacy) or the metadata log (KRaft). Permissions are granted per principal (user/service) per resource (topic, consumer group, cluster) per operation (Read, Write, Create, Delete, Describe, etc.).\n\n```bash\nkafka-acls.sh --add \\\n  --allow-principal User:my-service \\\n  --operation Read \\\n  --topic user-events \\\n  --bootstrap-server localhost:9092\n```\n\n---\n\n## Monitoring and Observability\n\nKey metrics to monitor (exposed via **JMX** — Java Management Extensions):\n\n- **Consumer lag** (`records-lag-max`) — how far behind a consumer group is; critical for SLO alerting\n- **Under-replicated partitions** — indicates broker or network issues\n- **Active controller count** — should be exactly 1\n- **Request latency** (`ProduceRequestMetrics`, `FetchRequestMetrics`)\n- **Bytes in/out per sec** — capacity planning\n- **Log flush rate** — I/O pressure indicator\n\nCommon monitoring stacks: Prometheus + JMX Exporter + Grafana, Confluent Control Center, Datadog Kafka integration.\n\n---\n\n## Kafka in Distributed Systems Patterns\n\n### Event Sourcing\n\nKafka topics act as the **event store** — the authoritative log of all state changes. Services reconstruct state by replaying the topic from the beginning.\n\n### CDC — Change Data Capture\n\nCDC (Change Data Capture) uses tools like Debezium to stream database transaction logs (e.g., PostgreSQL WAL) into Kafka topics, enabling real-time replication and event-driven architectures without polling.\n\n### Fan-Out\n\nOne producer writes to a topic; many independent consumer groups each process every record for different purposes (analytics, notifications, ML feature pipelines, audit logs).\n\n### Backpressure\n\nBecause Kafka decouples producers and consumers with a durable log, slow consumers do not block producers. Consumer lag accumulates but the system does not back-pressure the producer (within retention limits).\n\n---\n\n## Common Pitfalls\n\n- **Too few partitions early** — difficult to scale later without rebalancing consumers\n- **Unkeyed messages when ordering matters** — records with no key are round-robined across partitions, destroying per-entity ordering\n- **Over-committing offsets** — committing before processing completes leads to data loss on crash\n- **Ignoring `max.poll.interval.ms`** — if processing takes longer than this value, the broker considers the consumer dead and triggers a rebalance\n- **Large messages** — Kafka is optimized for many small messages; large payloads degrade throughput and should be stored externally (e.g., S3) with a reference in the Kafka record\n- **Not monitoring consumer lag** — the most important operational signal is often ignored until an SLA breach\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is Apache Kafka and what problem does it solve?",
+      "a": "Kafka is a distributed event streaming platform that acts as a durable, ordered commit log. It decouples producers and consumers so that high-throughput, fault-tolerant data pipelines can be built without tight coupling between services."
+    },
+    {
+      "id": 2,
+      "q": "What is a Kafka topic?",
+      "a": "A topic is a named, ordered, and durable stream of records stored on disk. Topics are multi-producer and multi-consumer — any number of producers can write to one and any number of consumer groups can read from it independently."
+    },
+    {
+      "id": 3,
+      "q": "What is a Kafka partition and why does it matter?",
+      "a": "A partition is an ordered, immutable sequence of records within a topic, each identified by a sequential offset. Partitions are the unit of parallelism — more partitions allow more consumers to read concurrently, but ordering is only guaranteed within a single partition."
+    },
+    {
+      "id": 4,
+      "q": "What is an offset in Kafka?",
+      "a": "An offset is a monotonically increasing integer that uniquely identifies a record within a partition. Consumers track their read position by committing offsets, either automatically or manually."
+    },
+    {
+      "id": 5,
+      "q": "What fields make up a Kafka record?",
+      "a": "A Kafka record consists of a key (optional, used for partitioning), a value (the payload as bytes), a timestamp, and optional headers (key-value metadata). All fields except the value are optional but the key strongly influences partitioning behavior."
+    },
+    {
+      "id": 6,
+      "q": "How does Kafka determine which partition a record goes to?",
+      "a": "If a key is provided, the default partitioner hashes the key (murmur2) and mod-divides by the partition count, sending all records with the same key to the same partition. If no key is provided, the default partitioner uses sticky batching — it fills one partition's batch before moving to the next."
+    },
+    {
+      "id": 7,
+      "q": "What is a Kafka broker?",
+      "a": "A broker is a single Kafka server process that stores partitions, handles producer writes, and serves consumer reads for the partitions it leads. A Kafka cluster is a group of brokers working together for fault tolerance and scalability."
+    },
+    {
+      "id": 8,
+      "q": "What is the difference between a partition leader and a follower?",
+      "a": "The leader handles all reads and writes for a partition; followers passively replicate the leader's log. If the leader fails, an in-sync follower is elected as the new leader automatically."
+    },
+    {
+      "id": 9,
+      "q": "What are ISR (In-Sync Replicas)?",
+      "a": "ISR is the set of replicas that are fully caught up with the partition leader within the configured replication lag tolerance. Only ISR members are eligible for leader election, which prevents data loss during failover."
+    },
+    {
+      "id": 10,
+      "q": "What does `min.insync.replicas` control?",
+      "a": "It sets the minimum number of ISR replicas that must acknowledge a write before the broker confirms it to the producer. When used with `acks=all`, it prevents a produce from succeeding if too few replicas are healthy, trading availability for durability."
+    },
+    {
+      "id": 11,
+      "q": "What are the three values of the producer `acks` config and their trade-offs?",
+      "a": "`acks=0` provides no guarantee (fire-and-forget, highest throughput). `acks=1` waits for the leader's local write, risking data loss if the leader fails before followers replicate. `acks=all` waits for all ISR replicas, giving the strongest durability guarantee at the cost of higher latency."
+    },
+    {
+      "id": 12,
+      "q": "What does enabling idempotence on a Kafka producer do?",
+      "a": "When `enable.idempotence=true`, Kafka assigns a Producer ID and per-partition sequence numbers. The broker deduplicates retried sends, guaranteeing exactly-once delivery at the producer-to-broker level without application-level duplicate checking."
+    },
+    {
+      "id": 13,
+      "q": "How do Kafka transactional producers work?",
+      "a": "A transactional producer calls `initTransactions()`, then wraps sends across multiple topics/partitions in `beginTransaction()` / `commitTransaction()` blocks. The broker atomically marks all records in the transaction as either committed or aborted, enabling atomic multi-partition writes."
+    },
+    {
+      "id": 14,
+      "q": "What is the effect of `linger.ms` on producer behavior?",
+      "a": "`linger.ms` tells the producer to wait up to that many milliseconds for a batch to accumulate more records before sending. This trades added latency for higher throughput by allowing more records to be compressed and sent together."
+    },
+    {
+      "id": 15,
+      "q": "What compression types does Kafka support and how do they compare?",
+      "a": "Kafka supports `gzip`, `snappy`, `lz4`, and `zstd`. LZ4 and Snappy offer the best throughput with moderate compression; gzip and zstd provide better compression ratios at higher CPU cost. Compression happens at the producer and decompression at the consumer."
+    },
+    {
+      "id": 16,
+      "q": "What is a Kafka consumer group?",
+      "a": "A consumer group is a set of consumers that share the work of reading a topic — each partition is assigned to exactly one member at a time. Multiple independent groups can consume the same topic simultaneously, each maintaining its own offsets."
+    },
+    {
+      "id": 17,
+      "q": "What happens when there are more consumers in a group than partitions?",
+      "a": "Extra consumers sit idle and receive no partition assignments. The maximum parallelism of a consumer group for a topic is bounded by the number of partitions in that topic."
+    },
+    {
+      "id": 18,
+      "q": "What triggers a consumer group rebalance?",
+      "a": "A rebalance is triggered when a consumer joins or leaves the group, a consumer fails to heartbeat within `session.timeout.ms`, or the topic's partition count changes. During an eager rebalance, all consumers stop processing while partitions are redistributed."
+    },
+    {
+      "id": 19,
+      "q": "What is cooperative (incremental) rebalancing and why is it preferred?",
+      "a": "Cooperative rebalancing, used by the `CooperativeStickyAssignor`, revokes only the partitions that must move rather than all partitions. Consumers that keep their partitions continue processing uninterrupted, eliminating the stop-the-world pause of eager rebalancing."
+    },
+    {
+      "id": 20,
+      "q": "What is the difference between at-least-once and at-most-once consumer semantics?",
+      "a": "At-least-once commits offsets after processing, so a crash before the commit causes re-processing but no data loss. At-most-once commits before processing, so a crash after commit but before processing causes data loss without duplicates."
+    },
+    {
+      "id": 21,
+      "q": "How does Kafka achieve exactly-once end-to-end semantics?",
+      "a": "EOS requires an idempotent/transactional producer, a consumer reading only committed records (`isolation.level=read_committed`), and an idempotent consumer (or stream processor like Kafka Streams with `exactly_once_v2`). All three layers must cooperate to prevent both duplicates and loss."
+    },
+    {
+      "id": 22,
+      "q": "Where does Kafka store committed consumer offsets?",
+      "a": "Committed offsets are stored in the internal compacted topic `__consumer_offsets`. This replaces the older ZooKeeper-based offset storage and provides the same fault tolerance as any other Kafka topic."
+    },
+    {
+      "id": 23,
+      "q": "What is `max.poll.interval.ms` and why does it matter?",
+      "a": "It is the maximum time allowed between two consecutive `poll()` calls before the broker considers the consumer dead and triggers a rebalance. If processing a batch takes longer than this value, the consumer will be ejected from the group even if it is still alive."
+    },
+    {
+      "id": 24,
+      "q": "What are Kafka log segments?",
+      "a": "Each partition's data is stored as a series of segment files on disk. A segment has a configurable max size (`log.segment.bytes`). Older segments are eligible for deletion or compaction once they exceed the retention policy, while the active (newest) segment is always open for writes."
+    },
+    {
+      "id": 25,
+      "q": "What are the two main Kafka retention policies?",
+      "a": "Time-based retention (`log.retention.ms`) deletes segments older than a threshold. Size-based retention (`log.retention.bytes`) deletes the oldest segments when the total partition size exceeds a limit. Both can be applied simultaneously."
+    },
+    {
+      "id": 26,
+      "q": "What is log compaction and when should you use it?",
+      "a": "Log compaction retains only the most recent record per key, discarding older records for the same key. It is ideal for changelog topics and materialized state stores where consumers need the latest value per key rather than full history."
+    },
+    {
+      "id": 27,
+      "q": "What is a tombstone record in log compaction?",
+      "a": "A tombstone is a record with a non-null key and a `null` value. It signals to the log cleaner that this key should eventually be deleted entirely from the compacted log, effectively marking a deletion in the changelog."
+    },
+    {
+      "id": 28,
+      "q": "What is Kafka Connect and what are its two connector types?",
+      "a": "Kafka Connect is a framework for streaming data between Kafka and external systems using reusable connector plugins. Source connectors pull data from external systems into Kafka; sink connectors push data from Kafka into external systems."
+    },
+    {
+      "id": 29,
+      "q": "What is an SMT (Single Message Transform) in Kafka Connect?",
+      "a": "An SMT is a lightweight, stateless transformation applied to each record as it passes through a connector — for example, masking fields, renaming topics, inserting timestamps, or filtering records. SMTs are chained and configured in the connector's JSON config."
+    },
+    {
+      "id": 30,
+      "q": "What is Debezium and how does it relate to Kafka?",
+      "a": "Debezium is an open-source Kafka Connect source connector suite that performs CDC (Change Data Capture) by tailing database transaction logs (e.g., PostgreSQL WAL, MySQL binlog). It streams every insert, update, and delete as a Kafka event in near real-time."
+    },
+    {
+      "id": 31,
+      "q": "What is the difference between KStream and KTable in Kafka Streams?",
+      "a": "A KStream represents an unbounded stream where each record is an independent event. A KTable represents a changelog stream interpreted as a materialized table — only the latest record per key is retained, and it can be queried for current state."
+    },
+    {
+      "id": 32,
+      "q": "What is a GlobalKTable in Kafka Streams?",
+      "a": "A GlobalKTable replicates its full data set to every stream task, unlike a regular KTable which is partitioned. This makes it ideal for enrichment joins where you need to join a KStream against a small lookup dataset without co-partitioning requirements."
+    },
+    {
+      "id": 33,
+      "q": "How does Kafka Streams handle fault tolerance for stateful operations?",
+      "a": "Stateful operators use embedded RocksDB state stores that are backed by Kafka changelog topics. On failure, a replacement task restores state by replaying the changelog topic, providing automatic recovery without external state management."
+    },
+    {
+      "id": 34,
+      "q": "What are the four windowing types in Kafka Streams?",
+      "a": "Tumbling windows are fixed-size and non-overlapping. Hopping windows are fixed-size but overlapping (a record can appear in multiple windows). Session windows are activity-based and variable-length. Sliding windows are defined by a maximum time difference between records."
+    },
+    {
+      "id": 35,
+      "q": "What problem does a Schema Registry solve in a Kafka ecosystem?",
+      "a": "Without a schema registry, producers and consumers must agree on message format out-of-band. A schema registry centralizes schema storage and versioning, allowing producers to serialize with a schema ID and consumers to fetch the schema for deserialization, enforcing compatibility rules across team boundaries."
+    },
+    {
+      "id": 36,
+      "q": "What are the schema compatibility modes in Confluent Schema Registry?",
+      "a": "BACKWARD compatibility means new schemas can read data written with the previous schema. FORWARD means old schemas can read data written with the new schema. FULL means both directions are supported. TRANSITIVE variants extend compatibility checks across all previous versions."
+    },
+    {
+      "id": 37,
+      "q": "What is the role of ZooKeeper in legacy Kafka clusters?",
+      "a": "ZooKeeper manages cluster metadata: broker registration, topic/partition configurations, leader elections, and ACLs. It requires a separate ensemble to operate, adding operational overhead. Kafka 3.3+ replaced it with KRaft."
+    },
+    {
+      "id": 38,
+      "q": "What is KRaft and what are its advantages over ZooKeeper mode?",
+      "a": "KRaft is Kafka's built-in Raft-based metadata quorum that replaces ZooKeeper. It eliminates the need for a separate ZooKeeper cluster, reduces startup/failover time, and allows the cluster to scale metadata operations. Kafka 4.0 removes ZooKeeper support entirely."
+    },
+    {
+      "id": 39,
+      "q": "What authentication mechanisms does Kafka support?",
+      "a": "Kafka supports SSL/TLS for encryption and mutual certificate-based auth, and SASL for pluggable authentication: PLAIN (username/password over TLS), SCRAM (salted challenge-response), GSSAPI (Kerberos), and OAUTHBEARER (OAuth 2.0 tokens)."
+    },
+    {
+      "id": 40,
+      "q": "How do Kafka ACLs work?",
+      "a": "ACLs (Access Control Lists) grant or deny a principal (user or service account) a specific operation (Read, Write, Create, Delete, Describe) on a specific resource (topic, consumer group, cluster). They are enforced by the configured authorizer and stored in ZooKeeper or the KRaft metadata log."
+    },
+    {
+      "id": 41,
+      "q": "What is consumer lag and why is it the most important Kafka operational metric?",
+      "a": "Consumer lag is the difference between the latest offset on a partition and the consumer group's committed offset for that partition. High or growing lag means consumers are falling behind producers, which can cause data processing delays and SLA violations."
+    },
+    {
+      "id": 42,
+      "q": "What does 'under-replicated partitions' indicate in Kafka monitoring?",
+      "a": "An under-replicated partition has fewer ISR replicas than the configured replication factor, meaning the partition is operating with reduced fault tolerance. Causes include broker failures, network issues, or a broker that is too slow to keep up with replication."
+    },
+    {
+      "id": 43,
+      "q": "Why should there be exactly one active controller in a Kafka cluster?",
+      "a": "The controller manages partition leadership assignments and broker lifecycle events. If the active controller count is 0, the cluster cannot handle leader elections or topic changes. If it is more than 1 (split-brain), conflicting metadata updates can corrupt the cluster state."
+    },
+    {
+      "id": 44,
+      "q": "What is the fan-out pattern in Kafka?",
+      "a": "In fan-out, a single topic has multiple independent consumer groups each reading every record for different purposes — for example, one group feeds analytics, another triggers notifications, and a third updates a search index. Kafka's retention ensures all groups get their copy of the data."
+    },
+    {
+      "id": 45,
+      "q": "How does Kafka handle backpressure from slow consumers?",
+      "a": "Kafka inherently decouples producers and consumers with a durable log, so slow consumers do not block producers. Consumer lag accumulates safely within the retention window. This is fundamentally different from a queue where a slow consumer blocks or drops messages."
+    },
+    {
+      "id": 46,
+      "q": "What is CDC (Change Data Capture) and how does Kafka fit into it?",
+      "a": "CDC captures every database row-level change by reading the database's transaction log rather than polling tables. Kafka acts as the durable event bus for these change events (typically via a tool like Debezium), enabling real-time replication, audit trails, and event-driven architectures."
+    },
+    {
+      "id": 47,
+      "q": "Why is using large messages (e.g., > 1 MB) in Kafka problematic?",
+      "a": "Kafka is optimized for many small messages — large payloads increase memory pressure on brokers and consumers, reduce batch efficiency, and can hit broker-side limits (`message.max.bytes`). The recommended pattern is to store large objects in an external store (S3, blob storage) and include only a reference in the Kafka record."
+    },
+    {
+      "id": 48,
+      "q": "What is the risk of committing offsets before processing completes?",
+      "a": "If the consumer crashes after committing but before finishing processing, those records are considered consumed and will not be reprocessed, resulting in data loss (at-most-once semantics). For at-least-once guarantees, always commit after successful processing."
+    },
+    {
+      "id": 49,
+      "q": "How does partition count affect consumer group scalability?",
+      "a": "The maximum number of active consumers in a group is bounded by the number of partitions. Increasing partitions later requires redistributing data and triggers rebalances, so it is best to overprovision partitions at topic creation based on expected peak throughput."
+    },
+    {
+      "id": 50,
+      "q": "What is `isolation.level` on a Kafka consumer and when should you set it to `read_committed`?",
+      "a": "`read_committed` prevents consumers from reading records that are part of an open or aborted transaction. It should be set when consuming from topics written by transactional producers to ensure consumers only see fully committed, consistent data."
+    },
+    {
+      "id": 51,
+      "q": "What is sticky batching in the Kafka producer and what problem does it solve?",
+      "a": "Sticky batching directs a keyless producer to accumulate records into one partition's batch until it is full or `linger.ms` expires before moving to the next. This reduces the number of small batches across partitions, improving throughput and compression efficiency compared to pure round-robin."
+    },
+    {
+      "id": 52,
+      "q": "How does Kafka's replication protocol protect against data loss during a leader failure?",
+      "a": "When a leader fails, the cluster controller elects a new leader only from the ISR. Because all ISR replicas have confirmed receipt of every committed record, no committed data is lost. Records not yet replicated to the ISR (outstanding at `acks=1`) may be lost, which is why `acks=all` is recommended for durable workloads."
+    },
+    {
+      "id": 53,
+      "q": "What is `processing.guarantee=exactly_once_v2` in Kafka Streams?",
+      "a": "This setting enables end-to-end exactly-once processing within Kafka Streams by combining transactional producers, idempotent writes, and `read_committed` consumers. The `_v2` variant uses a single transaction per task (rather than per thread) for better performance compared to the original `exactly_once` mode."
+    },
+    {
+      "id": 54,
+      "q": "What is a Kafka topology in Kafka Streams?",
+      "a": "A topology is the DAG (Directed Acyclic Graph) of source processors, stream processors (transformations), and sink processors that defines the data flow of a Kafka Streams application. It is built using the high-level DSL or the lower-level Processor API."
+    },
+    {
+      "id": 55,
+      "q": "How does the `StickyAssignor` differ from the `CooperativeStickyAssignor`?",
+      "a": "Both minimize partition movement on rebalance by keeping stable assignments. The key difference is that `StickyAssignor` uses an eager protocol (all partitions revoked at rebalance start), while `CooperativeStickyAssignor` uses incremental cooperative rebalancing (only moved partitions are revoked), allowing unaffected consumers to keep processing."
+    },
+    {
+      "id": 56,
+      "q": "What is the `__consumer_offsets` topic and how is it managed?",
+      "a": "It is an internal, compacted Kafka topic where consumer groups persist their committed offsets. Kafka manages it automatically — retention is controlled by `offsets.retention.minutes` on the broker, and it is replicated for fault tolerance like any other topic."
+    },
+    {
+      "id": 57,
+      "q": "When would you choose Kafka over a traditional message queue like RabbitMQ?",
+      "a": "Kafka is preferred when you need durable replay (consumers can re-read history), high throughput (millions of events/sec), fan-out to many independent consumers, or stream processing. Traditional queues are simpler for task queues with complex routing, low-latency acknowledgment models, or when replay is not needed."
+    },
+    {
+      "id": 58,
+      "q": "What operational risk does `unclean.leader.election.enable=true` introduce?",
+      "a": "Enabling unclean leader election allows a broker outside the ISR to become leader if no ISR members are available. This restores availability at the cost of data loss — the new leader may be behind the previous leader's committed log, permanently losing records."
+    }
+  ]
+}

@@ -1,0 +1,309 @@
+{
+  "topic_id": "aws-architecture",
+  "topic_label": "AWS Architecture",
+  "topic_color": "#FF9900",
+  "tags": ["cloud", "infrastructure", "distributed-systems", "devops", "backend", "security", "containers"],
+  "overview_md": "# AWS Architecture\n\n## What Is AWS?\n\n**AWS** (Amazon Web Services) is Amazon's cloud computing platform, offering on-demand infrastructure, managed services, and developer tooling across a global network of data centers. Instead of owning and operating physical servers, teams rent compute, storage, networking, and higher-level services by the hour or second. AWS is organized into **Regions** (geographically isolated clusters of data centers) and **Availability Zones** — AZs (AZ — individual data center buildings within a Region, physically separated to survive localized failures). A Region typically contains two or more AZs.\n\n```\nus-east-1 (Region)\n├── us-east-1a  (AZ)\n├── us-east-1b  (AZ)\n└── us-east-1c  (AZ)\n```\n\n## The Shared Responsibility Model\n\nAWS security follows the **Shared Responsibility Model**: AWS secures the underlying infrastructure (hardware, hypervisors, physical facilities), while the customer secures everything they deploy on top (OS patches, application code, IAM policies, encryption, network configuration). Misunderstanding this boundary is a leading cause of cloud security incidents.\n\n## Identity and Access Management (IAM)\n\n**IAM** (Identity and Access Management) is the global AWS service that controls who can do what across your account. The core primitives are:\n\n- **Users** — long-lived human or machine identities with permanent credentials.\n- **Groups** — collections of users that share a policy.\n- **Roles** — assumable identities with temporary credentials; the preferred pattern for granting access to AWS services, EC2 instances, Lambda functions, and cross-account workflows.\n- **Policies** — JSON documents that allow or deny specific **Actions** on specific **Resources** under specified **Conditions**.\n\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [{\n    \"Effect\": \"Allow\",\n    \"Action\": [\"s3:GetObject\"],\n    \"Resource\": \"arn:aws:s3:::my-bucket/*\"\n  }]\n}\n```\n\n**Least privilege** is the foundational IAM principle: grant only the permissions a principal actually needs, nothing more. **ARN** (Amazon Resource Name) is the globally unique identifier format for every AWS resource.\n\n## Compute: EC2, Lambda, and Containers\n\n### EC2 — Elastic Compute Cloud\n\n**EC2** (Elastic Compute Cloud) provides resizable virtual machines called **instances**. Key concepts:\n\n- **Instance types** — families like `c7g` (compute-optimized), `r6i` (memory-optimized), `p4d` (GPU). The number and letter suffix encode generation and processor family.\n- **AMI** (Amazon Machine Image) — the template (OS + base software) used to launch an instance.\n- **EBS** (Elastic Block Store) — persistent block storage volumes that attach to instances like virtual hard drives. EBS volumes survive instance stops/restarts.\n- **Instance Store** — ephemeral local NVMe storage physically attached to the host; lost when the instance stops.\n- **Placement Groups** — logical groupings that influence hardware placement. *Cluster* packs instances close together for low latency; *Spread* distributes across distinct hardware to reduce correlated failure.\n- **Auto Scaling Groups** (ASG) — automatically add or remove instances based on demand metrics, maintaining a desired, minimum, and maximum count.\n- **Purchasing options** — On-Demand (pay per second), Reserved Instances (1–3 year commitment, up to 72% discount), Spot Instances (spare capacity at up to 90% discount but interruptible with 2-minute warning), Savings Plans (flexible commitment by spend/hour).\n\n### Lambda\n\n**Lambda** is AWS's serverless compute service: you upload function code and AWS runs it in response to events, scaling from zero to thousands of concurrent executions automatically. You pay only for the milliseconds your code runs. Lambda functions are stateless and limited to a 15-minute maximum execution duration. Cold starts (the latency of provisioning a new execution environment) are a common tuning concern; **Provisioned Concurrency** pre-warms environments to eliminate them.\n\n### Containers: ECS and EKS\n\n**ECS** (Elastic Container Service) is AWS's native container orchestrator. It runs **tasks** (one or more Docker containers defined in a **Task Definition**) on either EC2 instances you manage or **Fargate** (serverless container runtime where AWS manages the underlying hosts). **EKS** (Elastic Kubernetes Service) is a managed Kubernetes control plane; you bring worker nodes (EC2 or Fargate) and AWS operates etcd and the API server. Use ECS for simpler AWS-native workloads; EKS when you need Kubernetes ecosystem compatibility or are migrating an existing cluster.\n\n**ECR** (Elastic Container Registry) is the managed Docker image registry that integrates natively with ECS and EKS.\n\n## Networking: VPC and Beyond\n\n### VPC — Virtual Private Cloud\n\nA **VPC** (Virtual Private Cloud) is a logically isolated section of the AWS network where you launch resources. Every VPC has a **CIDR** (Classless Inter-Domain Routing) block (e.g., `10.0.0.0/16`). Within a VPC, you create **subnets** carved from that block:\n\n- **Public subnets** — route traffic to an **Internet Gateway** (IGW); resources can have public IPs.\n- **Private subnets** — no direct internet route; outbound-only internet access goes through a **NAT Gateway** (Network Address Translation) or NAT instance.\n\n**Route Tables** determine how traffic is forwarded within and out of subnets. **Security Groups** are stateful, instance-level firewalls (rules apply to both inbound and outbound by tracking connection state). **NACLs** (Network Access Control Lists) are stateless subnet-level firewalls that evaluate inbound and outbound rules independently.\n\n```\nVPC 10.0.0.0/16\n├── Public Subnet 10.0.1.0/24  ──► Internet Gateway\n└── Private Subnet 10.0.2.0/24 ──► NAT Gateway ──► Internet Gateway\n```\n\n### Connectivity Options\n\n- **VPC Peering** — private routing between two VPCs (same or cross-account); not transitive.\n- **AWS Transit Gateway** (TGW) — a regional hub that interconnects many VPCs and on-premises networks, enabling hub-and-spoke topology and transitive routing.\n- **AWS Direct Connect** — dedicated physical network connection from your data center to an AWS Direct Connect location, bypassing the public internet for consistent throughput and lower latency.\n- **VPN** (Virtual Private Network) — encrypted IPSec tunnels over the public internet between your network and a **Virtual Private Gateway** attached to a VPC.\n- **VPC Endpoints** — private connectivity from within a VPC to AWS services (S3, DynamoDB, etc.) without traversing the internet. *Gateway endpoints* (free, S3 and DynamoDB only); *Interface endpoints* (powered by **AWS PrivateLink**, ENI with private IP).\n\n### Load Balancing\n\n- **ALB** (Application Load Balancer) — Layer 7 HTTP/HTTPS load balancer; supports host-based and path-based routing, WebSockets, gRPC, and Lambda targets.\n- **NLB** (Network Load Balancer) — Layer 4 TCP/UDP/TLS; ultra-low latency, handles millions of requests per second, preserves source IP.\n- **CLB** (Classic Load Balancer) — legacy; avoid for new workloads.\n- **GWLB** (Gateway Load Balancer) — routes traffic through third-party virtual appliances (firewalls, IDS) transparently.\n\n**Target Groups** back the load balancers, containing EC2 instances, IP addresses, Lambda functions, or ECS tasks. **Health checks** remove unhealthy targets.\n\n## Storage\n\n### S3 — Simple Storage Service\n\n**S3** (Simple Storage Service) is object storage: flat namespace of **buckets** containing **objects** (key + value blob + metadata). Designed for 11 nines of durability. Key features:\n\n- **Storage Classes** — S3 Standard (frequent access), S3-IA (Infrequent Access), S3 One Zone-IA, S3 Glacier Instant Retrieval, S3 Glacier Flexible Retrieval, S3 Glacier Deep Archive (lowest cost, hours to retrieve), S3 Intelligent-Tiering (auto-moves objects).\n- **Versioning** — retains every version of an object; required for MFA Delete and cross-region replication.\n- **Lifecycle Policies** — automate transitions between storage classes and object expiration.\n- **S3 Block Public Access** — account- or bucket-level override that prevents public ACLs or policies; always enable unless you explicitly need a public static website.\n- **Server-Side Encryption** — SSE-S3 (AWS-managed keys), SSE-KMS (customer managed via KMS), SSE-C (customer-provided keys).\n- **S3 Event Notifications** — trigger Lambda, SQS, or SNS on object events (puts, deletes).\n- **S3 Transfer Acceleration** — routes uploads through CloudFront edge locations for faster global uploads.\n\n### EFS, FSx, and Storage Gateway\n\n**EFS** (Elastic File System) provides managed NFS (Network File System) shared across multiple EC2 instances simultaneously, scaling elastically. **FSx** offers managed Windows File Server (FSx for Windows) or high-performance Lustre (FSx for Lustre, common for ML training). **AWS Storage Gateway** is a hybrid service bridging on-premises applications to S3, EBS snapshots, or tape.\n\n## Databases\n\n### RDS and Aurora\n\n**RDS** (Relational Database Service) is a managed relational database supporting MySQL, PostgreSQL, MariaDB, Oracle, and SQL Server. AWS handles patching, backups, and Multi-AZ failover. **Multi-AZ deployment** maintains a synchronous standby replica in a different AZ; automatic failover takes 1–2 minutes.\n\n**Aurora** is AWS's cloud-native relational engine (MySQL and PostgreSQL compatible) with a distributed, self-healing storage layer that replicates data six ways across three AZs. Aurora Serverless v2 scales capacity in fine-grained increments. **Aurora Global Database** spans multiple Regions with sub-second replication lag for disaster recovery or low-latency global reads.\n\n**Read Replicas** (available on RDS and Aurora) are asynchronous copies used to offload read traffic; they do not participate in automatic failover.\n\n### DynamoDB\n\n**DynamoDB** is AWS's fully managed NoSQL key-value and document database with single-digit millisecond latency at any scale. Key concepts:\n\n- **Partition Key** (hash key) — determines which storage partition holds an item; must be chosen for uniform distribution.\n- **Sort Key** (range key) — optional second dimension that enables range queries within a partition.\n- **GSI** (Global Secondary Index) — projects attributes into an alternate key space; enables queries on non-primary-key attributes.\n- **LSI** (Local Secondary Index) — alternate sort key within the same partition key; must be defined at table creation.\n- **Capacity Modes** — Provisioned (set RCUs/WCUs) or On-Demand (pay per request, auto-scales).\n- **DynamoDB Streams** — ordered log of item-level changes, used to trigger Lambda or power cross-region replication.\n- **DAX** (DynamoDB Accelerator) — in-memory cache in front of DynamoDB, reducing read latency from milliseconds to microseconds.\n\n### Other Database Services\n\n- **ElastiCache** — managed in-memory caching: Redis (data structures, pub/sub, persistence) or Memcached (simple key-value, multithreaded).\n- **Redshift** — columnar MPP (Massively Parallel Processing) data warehouse, optimized for OLAP (Online Analytical Processing) queries across petabytes.\n- **OpenSearch Service** — managed Elasticsearch/OpenSearch for full-text search, log analytics, and observability.\n- **DocumentDB** — MongoDB-compatible managed document database.\n- **Neptune** — managed graph database supporting Property Graph (Gremlin) and RDF (SPARQL).\n- **Timestream** — purpose-built time-series database.\n\n## Messaging and Integration\n\n### SQS — Simple Queue Service\n\n**SQS** (Simple Queue Service) is a fully managed message queue. **Standard queues** offer at-least-once delivery with best-effort ordering. **FIFO queues** guarantee exactly-once processing and strict ordering, but are limited to 3,000 messages/second with batching. The **visibility timeout** is the period after a consumer receives a message during which the message is hidden from other consumers. If not deleted within this window, the message reappears. A **Dead-Letter Queue** (DLQ) captures messages that fail processing after a configured `maxReceiveCount`.\n\n### SNS — Simple Notification Service\n\n**SNS** (Simple Notification Service) is a pub/sub (publish-subscribe) messaging service. Publishers send to **topics**; subscribers (SQS queues, Lambda, HTTP endpoints, email, SMS) receive fan-out copies. The **SNS + SQS fan-out pattern** decouples producers from multiple consumer queues reliably.\n\n### EventBridge\n\n**EventBridge** is a serverless event bus that routes events from AWS services, SaaS applications, and custom sources to targets (Lambda, SQS, Step Functions, etc.) based on **event rules** with JSON pattern matching. It replaces CloudWatch Events and supports **event archives** and **replay**.\n\n### Kinesis\n\n**Kinesis Data Streams** (KDS) is a real-time data streaming service. Data is sharded; each **shard** provides 1 MB/s ingestion and 2 MB/s read throughput. Records are retained for 24 hours (up to 7 days extended, up to 365 days long-term). **Kinesis Data Firehose** (now Amazon Data Firehose) buffers and delivers stream data to S3, Redshift, OpenSearch, or Splunk without managing consumers. **Kinesis Data Analytics** (now Managed Service for Apache Flink) runs SQL or Flink applications against streaming data.\n\n### Step Functions\n\n**Step Functions** is a serverless orchestration service that coordinates multiple AWS services into workflows defined as **state machines** using **ASL** (Amazon States Language), a JSON/YAML DSL. Supports sequential, parallel, branching, wait, map, and error-handling states. **Standard workflows** are durable (up to one year); **Express workflows** are high-throughput, at-most-once, and short-lived (up to 5 minutes).\n\n## Content Delivery and Edge\n\n**CloudFront** is AWS's global **CDN** (Content Delivery Network) with over 400 **Points of Presence** (PoPs). It caches content at edge locations, reducing latency for end users. Integrates with S3 (Origin Access Control restricts bucket access to CloudFront only), ALB, and custom HTTP origins. **Cache Behaviors** route requests by path pattern. **Lambda@Edge** and **CloudFront Functions** execute lightweight code at the edge for request/response manipulation.\n\n**Route 53** is AWS's scalable **DNS** (Domain Name System) service and domain registrar. Routing policies include Simple, Weighted, Latency-based, Failover, Geolocation, Geoproximity, and Multivalue. **Health checks** integrate with failover routing to remove unhealthy endpoints.\n\n**AWS Global Accelerator** uses the AWS backbone network to route traffic from the nearest PoP to your application endpoints, improving availability and reducing latency for TCP/UDP workloads (unlike CloudFront, it does not cache).\n\n**API Gateway** is a managed service for creating, publishing, and securing REST, HTTP, and WebSocket APIs. Handles throttling, authorization (IAM, Cognito, Lambda authorizers), caching, and usage plans. Integrates natively with Lambda for serverless APIs.\n\n## Security Services\n\n- **KMS** (Key Management Service) — managed encryption key service. **CMKs** (Customer Managed Keys) give you rotation control and audit logs via CloudTrail. Envelope encryption: KMS encrypts a **DEK** (Data Encryption Key) which encrypts your data.\n- **Secrets Manager** — stores and automatically rotates credentials, API keys, and passwords; integrates with RDS for automatic database password rotation.\n- **AWS WAF** (Web Application Firewall) — filters HTTP/S traffic based on rules (IP sets, geo-match, SQL injection, rate limiting) in front of CloudFront, ALB, API Gateway, or AppSync.\n- **AWS Shield** — DDoS (Distributed Denial of Service) protection. Shield Standard is automatic and free; Shield Advanced adds financial protection, 24/7 DRT (DDoS Response Team) access, and enhanced detection.\n- **GuardDuty** — threat detection service that analyzes CloudTrail, VPC Flow Logs, and DNS logs using ML to identify anomalous behavior.\n- **Macie** — uses ML to discover and protect sensitive data (PII, financial data) in S3.\n- **Security Hub** — aggregates and prioritizes security findings from GuardDuty, Inspector, Macie, and third-party tools against standards like CIS benchmarks.\n- **Inspector** — automated vulnerability scanning for EC2 instances and container images.\n- **AWS SSO / IAM Identity Center** — centralized access management for multiple AWS accounts and SAML-based applications.\n- **Cognito** — user identity service: User Pools (authentication, JWT tokens) and Identity Pools (federated identities for temporary AWS credentials).\n\n## Observability: CloudWatch, CloudTrail, and X-Ray\n\n**CloudWatch** is the central observability service for AWS:\n\n- **Metrics** — time-series data points from AWS services and custom code. Standard metrics are free; detailed monitoring (1-minute granularity) and custom metrics cost extra.\n- **Logs** — **Log Groups** contain **Log Streams**. CloudWatch Logs Insights allows SQL-like queries over log data. **Metric Filters** extract metrics from log patterns.\n- **Alarms** — trigger notifications (SNS), Auto Scaling actions, or EC2 actions when a metric crosses a threshold.\n- **Dashboards** — visual panels for metrics.\n- **Container Insights / Lambda Insights** — enhanced monitoring for containerized and serverless workloads.\n\n**CloudTrail** records every API call made against your AWS account (who did what, when, from where). **Management events** (control-plane calls like CreateBucket) are logged by default. **Data events** (S3 object-level, Lambda invocations) must be explicitly enabled. A **Trail** delivers logs to S3 and optionally CloudWatch Logs. CloudTrail is the primary audit log for compliance and incident investigation.\n\n**AWS X-Ray** provides distributed tracing: instruments requests as they flow through microservices, Lambda functions, and AWS services, producing **service maps** and latency percentile analysis. The **X-Ray daemon** runs alongside your application and batches trace segments to the X-Ray API.\n\n## Infrastructure as Code\n\n**CloudFormation** is AWS's native **IaC** (Infrastructure as Code) service. You declare resources in YAML or JSON **templates**; CloudFormation creates, updates, or deletes **stacks** (collections of resources managed as a unit). **Change Sets** preview proposed changes before applying. **Stack Sets** deploy a template across multiple accounts and Regions.\n\n**AWS CDK** (Cloud Development Kit) is a higher-level IaC framework where you define infrastructure using TypeScript, Python, Java, or Go and synthesize it into CloudFormation templates. **Constructs** (L1 = raw CFN resources, L2 = opinionated defaults, L3 = patterns) form the building blocks.\n\n**AWS SAM** (Serverless Application Model) is a CloudFormation extension with simplified syntax for Lambda, API Gateway, and DynamoDB resources, plus a local testing CLI.\n\n**Terraform** (HashiCorp, now OpenTofu for the open-source fork) is the most popular third-party IaC tool for AWS; provider-agnostic, HCL-based, with a rich ecosystem.\n\n## Well-Architected Framework\n\nThe **AWS Well-Architected Framework** provides design guidance organized into six **pillars**:\n\n1. **Operational Excellence** — run and monitor systems to deliver business value; automate changes; respond to events.\n2. **Security** — protect data and systems; least privilege; defense in depth; encryption at rest and in transit.\n3. **Reliability** — recover from failures; dynamically acquire resources; mitigate misconfigurations. Concepts: **RTO** (Recovery Time Objective) and **RPO** (Recovery Point Objective).\n4. **Performance Efficiency** — use resources efficiently; select right types; experiment frequently.\n5. **Cost Optimization** — eliminate waste; match supply to demand; use managed services.\n6. **Sustainability** — minimize environmental impact; maximize utilization.\n\n## High Availability and Disaster Recovery Patterns\n\n**HA** (High Availability) architecture spreads compute and data across multiple AZs to survive single-AZ failures. The standard pattern for web applications: multi-AZ ALB → multi-AZ Auto Scaling Group → Multi-AZ RDS. \n\nDR (Disaster Recovery) strategies by cost and RTO/RPO:\n\n| Strategy | Description | RTO | Cost |\n|---|---|---|---|\n| Backup & Restore | Restore from S3/snapshots | Hours | Lowest |\n| Pilot Light | Core services always on, scale on failover | 10s min | Low |\n| Warm Standby | Scaled-down copy always running | Minutes | Medium |\n| Multi-Site Active/Active | Full capacity in both Regions | Near-zero | Highest |\n\n## Cost Management\n\n- **AWS Cost Explorer** — visualize and analyze spending by service, tag, account, and time.\n- **AWS Budgets** — set spend or usage thresholds and receive alerts.\n- **Cost Allocation Tags** — key-value tags on resources that appear as dimensions in billing reports; must be activated in the Billing console.\n- **AWS Organizations** — manage multiple accounts; enables **Consolidated Billing** (volume discounts pooled) and **Service Control Policies** (SCPs) that act as guardrails across accounts.\n- **AWS Compute Optimizer** — uses ML to recommend right-sized EC2, ECS, Lambda, and EBS configurations based on actual utilization.\n\n## Additional Key Services\n\n- **SageMaker** — end-to-end ML platform: data labeling, training, hyperparameter tuning, model hosting, and MLOps pipelines.\n- **Glue** — serverless ETL (Extract, Transform, Load) service; data catalog, Spark-based jobs, and crawlers that infer schema.\n- **Athena** — serverless interactive SQL query engine over S3 data (CSV, Parquet, ORC, JSON); pay per terabyte scanned.\n- **Lake Formation** — orchestrates building and securing data lakes on S3, layering fine-grained access control over Glue and Athena.\n- **EMR** (Elastic MapReduce) — managed Hadoop/Spark/Flink cluster service for large-scale data processing.\n- **CodePipeline / CodeBuild / CodeDeploy** — AWS-native **CI/CD** (Continuous Integration/Continuous Deployment) toolchain.\n- **Elastic Beanstalk** — PaaS (Platform as a Service) layer that provisions EC2, load balancers, and Auto Scaling for your application with minimal configuration.\n- **AppSync** — managed GraphQL API service with real-time WebSocket subscriptions and Lambda/DynamoDB/RDS data sources.\n- **Batch** — managed job scheduler for large-scale batch compute using EC2 and Fargate.\n- **Service Quotas** — view and request increases to per-account service limits.",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is the difference between an AWS Region and an Availability Zone?",
+      "a": "A Region is a geographically isolated cluster of data centers in a specific location (e.g., us-east-1 in Northern Virginia). An Availability Zone (AZ) is an individual data center building within a Region, physically separated from others by meaningful distance to prevent correlated failures like power outages or flooding."
+    },
+    {
+      "id": 2,
+      "q": "What does the AWS Shared Responsibility Model mean in practice?",
+      "a": "AWS is responsible for security 'of' the cloud — physical infrastructure, hypervisors, and managed service internals. The customer is responsible for security 'in' the cloud — OS patching, application code, IAM policies, network configuration, and data encryption. Misunderstanding this boundary is a leading source of cloud security incidents."
+    },
+    {
+      "id": 3,
+      "q": "Why are IAM Roles preferred over IAM Users for granting AWS service access?",
+      "a": "Roles issue temporary credentials via STS that automatically expire, reducing the blast radius of a credential leak. Users have long-lived access keys that must be manually rotated and are a common source of credential exposure. Any EC2 instance, Lambda function, or cross-account workflow should use a role, not embedded user credentials."
+    },
+    {
+      "id": 4,
+      "q": "What is the structure of an IAM Policy document?",
+      "a": "A policy is a JSON document containing one or more Statements. Each Statement specifies an Effect (Allow or Deny), one or more Actions (e.g., s3:GetObject), one or more Resources (specified as ARNs), and optional Conditions. An explicit Deny always overrides an Allow."
+    },
+    {
+      "id": 5,
+      "q": "What is an ARN and what does one look like?",
+      "a": "An ARN (Amazon Resource Name) is the globally unique identifier for any AWS resource. The format is arn:partition:service:region:account-id:resource-type/resource-id — for example, arn:aws:s3:::my-bucket or arn:aws:iam::123456789012:role/MyRole. ARNs are used in IAM policies to scope permissions to specific resources."
+    },
+    {
+      "id": 6,
+      "q": "What is the difference between an EC2 EBS volume and instance store?",
+      "a": "EBS volumes are network-attached persistent block storage that survive instance stops, restarts, and termination (if configured). Instance store is ephemeral local NVMe storage physically attached to the host — it offers higher throughput with lower latency but is completely lost when the instance is stopped or terminated."
+    },
+    {
+      "id": 7,
+      "q": "How do EC2 Spot Instances work and what is the main operational risk?",
+      "a": "Spot Instances run on AWS spare capacity at up to 90% discount versus On-Demand pricing. AWS can reclaim them with a 2-minute warning when capacity is needed elsewhere. Applications must handle interruption gracefully — checkpointing state, draining in-flight work, or using Spot with On-Demand fallback in an Auto Scaling Group."
+    },
+    {
+      "id": 8,
+      "q": "What is the purpose of an Auto Scaling Group (ASG) and what are its three capacity settings?",
+      "a": "An ASG automatically launches or terminates EC2 instances to match demand or maintain health. The three settings are Minimum (floor — ASG never goes below this), Maximum (ceiling — ASG never exceeds this), and Desired Capacity (the current target count ASG tries to maintain). Scaling policies adjust Desired based on CloudWatch metrics."
+    },
+    {
+      "id": 9,
+      "q": "What problem does Lambda Provisioned Concurrency solve?",
+      "a": "Lambda cold starts occur when a new execution environment must be initialized before running your function code, adding latency. Provisioned Concurrency pre-warms a specified number of execution environments so they are ready to respond immediately. It is especially useful for latency-sensitive synchronous workloads that experience bursty traffic."
+    },
+    {
+      "id": 10,
+      "q": "What is the difference between ECS on EC2, ECS on Fargate, and EKS?",
+      "a": "ECS on EC2 uses AWS's native container orchestrator but you manage and patch the underlying EC2 worker fleet. ECS on Fargate removes host management entirely — AWS provisions compute per task. EKS runs a managed Kubernetes control plane, giving you full Kubernetes compatibility and ecosystem access; you still manage worker nodes unless using EKS with Fargate."
+    },
+    {
+      "id": 11,
+      "q": "What is a VPC and why is subnet design important?",
+      "a": "A VPC (Virtual Private Cloud) is a logically isolated network you define within AWS, with your own CIDR block and subnets. Subnet design matters because public subnets route to the internet via an Internet Gateway (appropriate for load balancers and NAT Gateways), while private subnets isolate databases and application servers. Poorly sized CIDRs are hard to change later and can block future expansion."
+    },
+    {
+      "id": 12,
+      "q": "What is the difference between a Security Group and a NACL?",
+      "a": "Security Groups are stateful, instance-level firewalls — return traffic is automatically allowed for allowed inbound connections. NACLs (Network Access Control Lists) are stateless subnet-level firewalls — you must explicitly allow both inbound and outbound traffic for a connection. Security Groups are the primary defense for individual resources; NACLs add a coarser boundary at the subnet level."
+    },
+    {
+      "id": 13,
+      "q": "Why is VPC Peering not transitive, and what service solves that limitation?",
+      "a": "VPC Peering creates a private routing path between exactly two VPCs — traffic from VPC A to VPC C cannot travel through a peered VPC B. AWS Transit Gateway (TGW) solves this by acting as a regional hub that connects many VPCs and on-premises networks, enabling transitive routing through a single managed attachment point."
+    },
+    {
+      "id": 14,
+      "q": "When would you choose a VPC Interface Endpoint over a Gateway Endpoint?",
+      "a": "Gateway Endpoints are free and work only for S3 and DynamoDB, routing traffic through the route table without traversing the internet. Interface Endpoints (powered by AWS PrivateLink) create an ENI with a private IP in your subnet and work with nearly all AWS services and partner services, but incur hourly and data processing charges. Use Gateway Endpoints for S3/DynamoDB; Interface Endpoints for everything else that needs private connectivity."
+    },
+    {
+      "id": 15,
+      "q": "What is the key difference between an ALB and an NLB?",
+      "a": "An ALB (Application Load Balancer) operates at Layer 7 (HTTP/HTTPS), enabling content-based routing by host header or URL path, with support for gRPC and WebSockets. An NLB (Network Load Balancer) operates at Layer 4 (TCP/UDP/TLS), providing ultra-low latency and preserving the client's source IP — preferred for non-HTTP protocols, real-time applications, and when static IPs on the load balancer are required."
+    },
+    {
+      "id": 16,
+      "q": "What are S3 storage classes and how do you choose between them?",
+      "a": "S3 storage classes trade retrieval cost/latency against storage cost. S3 Standard suits frequently accessed data; S3-IA (Infrequent Access) is cheaper for data accessed less than once a month but charges a retrieval fee. Glacier tiers (Instant, Flexible, Deep Archive) are for archival, with retrieval times ranging from milliseconds to hours and progressively lower storage costs. S3 Intelligent-Tiering auto-moves objects based on access patterns when you can't predict them."
+    },
+    {
+      "id": 17,
+      "q": "What does S3 Block Public Access do and why should it be enabled by default?",
+      "a": "S3 Block Public Access is an account- or bucket-level setting that overrides any bucket policy or ACL that would allow public access to objects, regardless of what individual policies say. It should be enabled by default because accidental public exposure of S3 buckets is a common cause of data breaches — it acts as a hard guardrail that cannot be bypassed by misconfigured policies."
+    },
+    {
+      "id": 18,
+      "q": "What is S3 versioning and when is it required?",
+      "a": "S3 versioning retains every version of an object under the same key, including delete markers, allowing recovery from accidental deletes or overwrites. It is required to enable MFA Delete (which prevents version deletion without a second factor) and to configure S3 Cross-Region Replication. It increases storage costs because all previous versions are billed."
+    },
+    {
+      "id": 19,
+      "q": "What are the three forms of S3 server-side encryption and how do they differ?",
+      "a": "SSE-S3 uses AWS-managed AES-256 keys with no customer control over key material. SSE-KMS uses a KMS key (which can be customer-managed), enabling key rotation policies, audit trails in CloudTrail, and fine-grained IAM access to the key. SSE-C uses customer-provided keys that are never stored by AWS — you must supply the key with every request."
+    },
+    {
+      "id": 20,
+      "q": "What is the difference between RDS Multi-AZ and Read Replicas?",
+      "a": "Multi-AZ maintains a synchronous standby replica in a different AZ strictly for failover — it is not accessible for reads. Automatic failover promotes the standby in 1–2 minutes on primary failure. Read Replicas use asynchronous replication to serve read traffic and scale read capacity; they do not participate in automatic failover and have eventual consistency relative to the primary."
+    },
+    {
+      "id": 21,
+      "q": "What makes Aurora different from standard RDS engines?",
+      "a": "Aurora uses a distributed, shared storage volume that replicates data six ways across three AZs, decoupling compute from storage. This allows up to 15 low-latency read replicas that share the same storage (no replication lag from the primary's perspective), faster failover (~30 seconds), storage that auto-grows, and continuous backups to S3. Aurora is typically 3–5x faster than MySQL/PostgreSQL on the same hardware."
+    },
+    {
+      "id": 22,
+      "q": "How do you choose a DynamoDB partition key and why does it matter?",
+      "a": "The partition key is hashed to determine which physical storage node holds an item. A poor choice (low cardinality or skewed access like a single hot user ID) concentrates requests on one partition, causing throttling regardless of provisioned capacity. A good partition key distributes requests uniformly — high cardinality, evenly accessed. For hot-key scenarios, write sharding (appending a random suffix and aggregating on reads) is a common mitigation."
+    },
+    {
+      "id": 23,
+      "q": "What is the difference between a DynamoDB GSI and LSI?",
+      "a": "An LSI (Local Secondary Index) shares the same partition key as the base table but uses an alternate sort key, enabling range queries within a partition without a full scan. LSIs must be defined at table creation and are tightly coupled to the base table's partitioning. A GSI (Global Secondary Index) can have completely different partition and sort keys, acting like a separate table — it can be added after creation and has its own capacity settings."
+    },
+    {
+      "id": 24,
+      "q": "What is DynamoDB DAX and when should you use it?",
+      "a": "DAX (DynamoDB Accelerator) is an in-memory cache cluster that sits between your application and DynamoDB, reducing read latency from milliseconds to microseconds for eventually-consistent reads. Use DAX for read-heavy workloads with repeated access to the same items — it is not useful for write-heavy workloads, strongly-consistent reads, or tables with highly random access patterns."
+    },
+    {
+      "id": 25,
+      "q": "What is the difference between ElastiCache Redis and Memcached?",
+      "a": "Redis supports rich data structures (sorted sets, hashes, lists, pub/sub), persistence (RDB snapshots and AOF logs), replication, and cluster mode for horizontal sharding — making it suitable for caching, session storage, leaderboards, and queues. Memcached is simpler, multithreaded, and uses a pure memory-only model — preferred when you need extreme throughput for simple key-value caching with no persistence requirement."
+    },
+    {
+      "id": 26,
+      "q": "What is an SQS Dead-Letter Queue and how does it work?",
+      "a": "A DLQ (Dead-Letter Queue) is a separate SQS queue configured as a destination for messages that fail to be processed after a maximum number of receive attempts (maxReceiveCount). When the receive count exceeds the threshold, the message is moved to the DLQ rather than being retried indefinitely. DLQs enable isolation and manual inspection of poison messages without blocking healthy message processing."
+    },
+    {
+      "id": 27,
+      "q": "What is the SQS visibility timeout and what happens if it expires?",
+      "a": "The visibility timeout is the period after a consumer retrieves a message during which the message is hidden from all other consumers. If the consumer deletes the message before the timeout expires, it is permanently removed. If the consumer fails and the timeout expires without deletion, the message becomes visible again and can be retried by another consumer. Setting the timeout too short causes duplicate processing; too long causes slow failure recovery."
+    },
+    {
+      "id": 28,
+      "q": "What is the difference between SQS Standard and FIFO queues?",
+      "a": "Standard queues provide at-least-once delivery (duplicates are possible) with best-effort ordering and virtually unlimited throughput. FIFO queues guarantee exactly-once processing and strict first-in-first-out ordering within a message group, but are limited to 3,000 messages/second with batching. Use FIFO when ordering and deduplication are requirements; Standard when throughput is the primary concern."
+    },
+    {
+      "id": 29,
+      "q": "What is the SNS + SQS fan-out pattern and why is it used?",
+      "a": "The fan-out pattern publishes a single SNS notification to multiple SQS queues simultaneously, allowing different consumers to independently process the same event at their own pace without coordination. Each SQS queue acts as a durable buffer for its consumer. This decouples producers from consumers, enables independent scalability, and prevents a slow consumer from blocking others."
+    },
+    {
+      "id": 30,
+      "q": "What is the difference between Amazon EventBridge and SNS?",
+      "a": "SNS is a push-based pub/sub service optimized for fan-out to many subscribers with minimal routing logic — all subscribers receive every message unless filtered. EventBridge is an event bus with content-based routing: rules match event payloads using JSON pattern matching and route to specific targets. EventBridge also supports SaaS event sources, event archives, and replay, making it better suited for event-driven microservices architectures."
+    },
+    {
+      "id": 31,
+      "q": "How does Kinesis Data Streams differ from SQS for streaming workloads?",
+      "a": "Kinesis Data Streams is designed for real-time ordered event streaming with a retention window — multiple consumers can independently replay the same data from any point. SQS delivers each message to one consumer (or fan-out via SNS), and messages are deleted after successful processing. KDS is preferred for analytics pipelines, event sourcing, and multiple independent consumers; SQS for task queue patterns where each job is processed once."
+    },
+    {
+      "id": 32,
+      "q": "What is a Kinesis shard and how does it affect throughput scaling?",
+      "a": "A shard is the base throughput unit in Kinesis Data Streams, providing 1 MB/s (1,000 records/s) ingestion and 2 MB/s read throughput. You scale KDS by resharding — splitting shards to increase capacity or merging to reduce cost. The partition key in each record determines which shard it lands on, so cardinality and distribution of partition keys are critical to avoid hot shards."
+    },
+    {
+      "id": 33,
+      "q": "When would you use Step Functions Standard versus Express workflows?",
+      "a": "Standard workflows are durable, auditable (every state transition is logged), and can run for up to one year — use them for business-critical processes where you need exactly-once execution semantics and full audit history. Express workflows are high-throughput, at-most-once, short-lived (up to 5 minutes), and significantly cheaper at scale — use them for high-volume event processing, data transformation pipelines, or IoT command routing."
+    },
+    {
+      "id": 34,
+      "q": "What is CloudFront Origin Access Control (OAC) and why does it matter for S3?",
+      "a": "OAC restricts access to an S3 bucket so only the CloudFront distribution can read it, preventing users from bypassing CloudFront to access S3 directly. This ensures all requests pass through CloudFront's WAF rules, caching, and geo-restrictions, and avoids exposing the S3 bucket publicly. OAC supersedes the older Origin Access Identity (OAI) with support for additional S3 features like SSE-KMS."
+    },
+    {
+      "id": 35,
+      "q": "What is the difference between CloudFront and AWS Global Accelerator?",
+      "a": "CloudFront is a CDN that caches static and dynamic content at edge locations, reducing origin load and latency for cacheable requests. Global Accelerator does not cache — it routes TCP/UDP traffic through the AWS global backbone from the nearest PoP to your application endpoints, improving availability and consistent latency for non-cacheable workloads. CloudFront is for HTTP content delivery; Global Accelerator is for any protocol requiring stable low-latency routing."
+    },
+    {
+      "id": 36,
+      "q": "What are Route 53's routing policies and when would you use failover routing?",
+      "a": "Route 53 routing policies include Simple, Weighted (split traffic by percentage), Latency-based (route to lowest-latency Region), Geolocation (route by user country/continent), Geoproximity, Multivalue, and Failover. Failover routing uses health checks to direct traffic to a primary endpoint and automatically switches to a standby endpoint when the primary health check fails — the foundation of active-passive disaster recovery across Regions."
+    },
+    {
+      "id": 37,
+      "q": "What is AWS KMS envelope encryption?",
+      "a": "Envelope encryption is a two-key pattern: KMS generates a short-lived DEK (Data Encryption Key) that encrypts your actual data locally in your application or service. The DEK itself is then encrypted by your KMS CMK (Customer Managed Key) and stored alongside the ciphertext. To decrypt, you call KMS to decrypt the DEK, then use the plaintext DEK locally. This limits the volume of data sent to KMS and reduces cost and latency while keeping key material in KMS."
+    },
+    {
+      "id": 38,
+      "q": "What does AWS Secrets Manager do that Parameter Store does not?",
+      "a": "Secrets Manager natively integrates with supported databases (RDS, Redshift, DocumentDB) to automatically rotate credentials on a schedule without any application code changes — it updates the secret and the database password atomically. Parameter Store can store secrets but does not offer built-in automatic rotation. Secrets Manager also charges per secret per month, while Parameter Store standard parameters are free."
+    },
+    {
+      "id": 39,
+      "q": "What is GuardDuty and what data sources does it analyze?",
+      "a": "GuardDuty is a threat detection service that uses ML and threat intelligence to identify malicious or unauthorized behavior in your AWS account. It analyzes VPC Flow Logs (network traffic), CloudTrail management and data events (API call patterns), and Route 53 DNS query logs. It can detect patterns like credential exfiltration, cryptocurrency mining, port scanning, and unusual cross-account access without requiring any agents or changes to your infrastructure."
+    },
+    {
+      "id": 40,
+      "q": "What is the difference between CloudWatch and CloudTrail?",
+      "a": "CloudWatch monitors operational health — it collects metrics, logs, and events from AWS services and your applications to support alerting and dashboards. CloudTrail is the audit log — it records every AWS API call (who called what, when, from which IP) for governance, compliance, and forensic investigation. CloudTrail answers 'what happened to my infrastructure?' CloudWatch answers 'is my application healthy right now?'"
+    },
+    {
+      "id": 41,
+      "q": "What are CloudTrail data events and why are they off by default?",
+      "a": "CloudTrail data events record object-level operations like S3 GetObject, PutObject, DeleteObject, and Lambda InvokeFunction. They are off by default because high-traffic environments can generate enormous volumes of events (and associated cost) — a busy S3 bucket can log millions of requests per day. Management events (control-plane API calls) are always logged. Enable data events selectively for compliance-sensitive buckets or functions."
+    },
+    {
+      "id": 42,
+      "q": "How does AWS X-Ray distributed tracing work?",
+      "a": "X-Ray instruments requests as they enter your application, generating a trace with a unique trace ID. Each service or function processes a segment of the trace and may create subsegments for downstream calls (DynamoDB, S3, HTTP). The X-Ray daemon (or Lambda's built-in integration) batches segments and sends them to the X-Ray API, which assembles them into a service map and timeline. This reveals latency bottlenecks, error rates, and downstream dependencies across microservices."
+    },
+    {
+      "id": 43,
+      "q": "What is a CloudFormation Change Set?",
+      "a": "A Change Set is a preview of how proposed template changes will affect existing stack resources — showing which resources will be added, modified, or deleted before any changes are applied. This is critical for production deployments because some modifications (like renaming a resource or changing a DB parameter that requires replacement) will cause CloudFormation to delete and recreate the resource, potentially causing data loss or downtime."
+    },
+    {
+      "id": 44,
+      "q": "What are the three levels of CDK Constructs?",
+      "a": "L1 (Layer 1) Constructs are direct CloudFormation resource wrappers with no defaults — every property must be specified. L2 Constructs are opinionated wrappers with sensible defaults, helper methods, and native TypeScript/Python typing (e.g., the S3 Bucket or Lambda Function construct). L3 Constructs (Patterns) combine multiple L2 resources into complete architectural patterns, like an ApplicationLoadBalancedFargateService."
+    },
+    {
+      "id": 45,
+      "q": "What are the six pillars of the AWS Well-Architected Framework?",
+      "a": "The six pillars are: Operational Excellence (automate operations, respond to events), Security (least privilege, encrypt everything, defense in depth), Reliability (recover from failure, test failover, use distributed systems), Performance Efficiency (right-size resources, benchmark, experiment), Cost Optimization (eliminate waste, match capacity to demand), and Sustainability (maximize utilization, minimize environmental impact)."
+    },
+    {
+      "id": 46,
+      "q": "What is the difference between RTO and RPO in disaster recovery planning?",
+      "a": "RTO (Recovery Time Objective) is the maximum acceptable downtime — how long you can be offline before the business impact becomes unacceptable. RPO (Recovery Point Objective) is the maximum acceptable data loss — how far back in time you can tolerate losing data. A stricter RPO requires more frequent backups or synchronous replication; a stricter RTO requires pre-warmed standby infrastructure rather than on-demand restoration."
+    },
+    {
+      "id": 47,
+      "q": "What are the four disaster recovery strategies in order of increasing cost and decreasing RTO?",
+      "a": "Backup and Restore (cheapest, hours of RTO — restore from snapshots), Pilot Light (core services always running, scale compute on failover — tens of minutes), Warm Standby (scaled-down but fully functional copy always running — minutes), and Multi-Site Active/Active (full capacity in multiple Regions, near-zero RTO — highest cost). Choice depends on acceptable RTO/RPO and the cost of downtime."
+    },
+    {
+      "id": 48,
+      "q": "What is AWS Organizations and what are Service Control Policies?",
+      "a": "AWS Organizations is the multi-account management service that groups accounts into a hierarchy of OUs (Organizational Units). Consolidated Billing pools Reserved Instance and Savings Plan discounts across all accounts. SCPs (Service Control Policies) are permission guardrails applied at the OU or account level — they cannot grant permissions but can restrict what even the account's root user can do, enabling central governance like 'no account can disable CloudTrail.'"
+    },
+    {
+      "id": 49,
+      "q": "What is Cognito User Pools versus Identity Pools?",
+      "a": "User Pools handle authentication — they store user identities, manage sign-up/sign-in flows, issue JWTs (JSON Web Tokens), and support social and SAML federation. Identity Pools (Federated Identities) exchange external identity tokens (from a User Pool, Google, Facebook, etc.) for temporary AWS credentials via STS, allowing unauthenticated or federated users to call AWS services directly. A common pattern: User Pool authenticates the user, Identity Pool grants that user AWS credentials."
+    },
+    {
+      "id": 50,
+      "q": "What is Amazon Redshift and when would you choose it over Athena?",
+      "a": "Redshift is a columnar MPP (Massively Parallel Processing) data warehouse with dedicated compute and storage, suitable for complex OLAP queries run repeatedly by many concurrent users on structured data. Athena is serverless SQL over S3 with no infrastructure to manage, billed per terabyte scanned — best for ad-hoc queries on raw data in a data lake. Choose Redshift when query latency and concurrency matter at scale; Athena when flexibility, cost predictability per query, and minimal ops overhead are priorities."
+    },
+    {
+      "id": 51,
+      "q": "What is AWS Glue and how does the Data Catalog work?",
+      "a": "AWS Glue is a serverless ETL (Extract, Transform, Load) service that runs Spark-based jobs for data transformation and loading. The Glue Data Catalog is a central metadata repository — crawlers inspect data in S3, RDS, or DynamoDB and infer schema, storing table definitions that Athena, EMR, and Redshift Spectrum can then query. The catalog acts as the Hive Metastore for the AWS data lake ecosystem."
+    },
+    {
+      "id": 52,
+      "q": "What is the difference between NAT Gateway and Internet Gateway in a VPC?",
+      "a": "An Internet Gateway (IGW) enables bidirectional communication between resources with public IPs in public subnets and the internet. A NAT Gateway enables instances in private subnets to initiate outbound connections to the internet (for software updates, API calls) without receiving inbound connections — it translates the private IP to the NAT Gateway's public IP. Private subnet resources should never have public IPs; they access the internet only through NAT."
+    },
+    {
+      "id": 53,
+      "q": "What is Direct Connect and what problem does it solve versus a VPN?",
+      "a": "AWS Direct Connect is a dedicated physical fiber connection from your on-premises data center to an AWS Direct Connect location, bypassing the public internet entirely. It provides consistent throughput, lower latency, and potentially lower data transfer costs compared to internet-based VPN. A VPN creates encrypted IPSec tunnels over the existing internet connection — easier and cheaper to set up but dependent on public internet reliability and shared bandwidth."
+    },
+    {
+      "id": 54,
+      "q": "What is the AWS Well-Architected principle of 'design for failure'?",
+      "a": "Designing for failure means assuming every component will eventually fail and building systems that degrade gracefully rather than collapsing entirely. This manifests as spreading workloads across multiple AZs, using health checks and Auto Scaling to replace failed instances automatically, designing stateless application tiers, using managed services with built-in redundancy, and testing failure modes with chaos engineering techniques."
+    },
+    {
+      "id": 55,
+      "q": "What is the role of AWS Cost Allocation Tags?",
+      "a": "Cost Allocation Tags are key-value labels applied to AWS resources that appear as filterable dimensions in AWS Cost Explorer and billing reports once activated in the Billing console. They enable chargeback and showback — attributing costs to teams, projects, environments, or cost centers. Without consistent tagging, it is nearly impossible to understand which workloads or teams are driving spending in a multi-team AWS account."
+    },
+    {
+      "id": 56,
+      "q": "How does an API Gateway Lambda authorizer work?",
+      "a": "A Lambda authorizer (formerly Custom Authorizer) is a Lambda function that API Gateway invokes before forwarding a request to the backend. It receives the request's token (from a header or query parameter) and returns an IAM policy allowing or denying access to the API resource. The result is optionally cached for a configurable TTL to avoid invoking the authorizer on every request. This enables custom authentication schemes like OAuth token introspection or proprietary JWT validation."
+    },
+    {
+      "id": 57,
+      "q": "What is S3 Transfer Acceleration and when is it useful?",
+      "a": "S3 Transfer Acceleration routes upload traffic through the nearest CloudFront edge location over the AWS backbone network rather than directly over the public internet to the S3 regional endpoint. This reduces latency for large uploads from geographically distant clients — particularly useful for globally distributed users uploading to a single-region S3 bucket. It adds cost per GB transferred and provides no benefit for clients already close to the S3 region."
+    },
+    {
+      "id": 58,
+      "q": "What is the difference between a CloudFront Cache Behavior and an Origin?",
+      "a": "An Origin is the source of truth for content — an S3 bucket, ALB, EC2 instance, or custom HTTP endpoint. A Cache Behavior maps a URL path pattern (e.g., /api/* or /images/*) to an Origin and defines caching settings, allowed HTTP methods, query string handling, and associated Lambda@Edge functions. Multiple Cache Behaviors allow different paths to use different origins or caching policies within a single distribution."
+    },
+    {
+      "id": 59,
+      "q": "What is the purpose of AWS Compute Optimizer and how does it make recommendations?",
+      "a": "Compute Optimizer uses machine learning to analyze historical CloudWatch utilization metrics (CPU, memory, network) and recommends right-sized configurations for EC2 instances, Auto Scaling Groups, Lambda functions, and EBS volumes. It identifies over-provisioned resources (cost savings opportunity) and under-provisioned resources (performance risk), showing projected cost and performance impact of each recommendation."
+    },
+    {
+      "id": 60,
+      "q": "What is the difference between Aurora Serverless v2 and provisioned Aurora, and when would you choose each?",
+      "a": "Provisioned Aurora allocates fixed ACU (Aurora Capacity Unit) capacity that you size in advance — optimal for predictable, sustained workloads where you know your peak load. Aurora Serverless v2 scales in fine-grained increments within seconds in response to actual load, billing only for capacity consumed — ideal for variable, spiky, or intermittent workloads like development environments, SaaS multi-tenant applications with unpredictable per-tenant load, or workloads with dramatic daily traffic swings."
+    }
+  ]
+}

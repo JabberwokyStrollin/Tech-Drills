@@ -1,0 +1,309 @@
+{
+  "topic_id": "databricks",
+  "topic_label": "Databricks",
+  "topic_color": "#FF3621",
+  "tags": ["data-engineering", "cloud", "distributed-systems", "ml", "streaming", "backend"],
+  "overview_md": "# Databricks\n\n## What Is Databricks?\n\n**Databricks** is a unified data analytics platform built on top of **Apache Spark** — an open-source, distributed computing engine — and delivered as a managed cloud service. Founded by the original creators of Spark, Databricks removes the operational burden of deploying and tuning Spark clusters while adding a collaborative notebook environment, a managed metadata layer, and ML (Machine Learning) tooling. It runs on AWS (Amazon Web Services), Azure, and GCP (Google Cloud Platform).\n\nThe central idea is the **Lakehouse** architecture: a single platform that combines the low-cost, flexible storage of a **data lake** with the reliability and performance guarantees traditionally associated with a **data warehouse**.\n\n---\n\n## Core Architecture: The Lakehouse\n\nA traditional **data lake** stores raw data in open formats (Parquet, JSON, CSV) on object storage such as S3 or ADLS (Azure Data Lake Storage), but it lacks ACID (Atomicity, Consistency, Isolation, Durability) transactions and schema enforcement, making it hard to maintain data quality. A **data warehouse** provides strong guarantees but is expensive and forces data into a proprietary format.\n\nThe Lakehouse pattern, as implemented in Databricks, adds a **transactional metadata layer** on top of open object storage. The primary implementation of this layer is **Delta Lake**.\n\n### Delta Lake\n\n**Delta Lake** is an open-source storage format and protocol that brings ACID transactions to cloud object storage. Key capabilities:\n\n- **Transaction log (`_delta_log`)**: Every write operation appends a JSON entry to this log. Reads reconstruct table state by replaying the log, enabling consistent snapshots.\n- **Schema enforcement**: Writes that violate the declared schema are rejected by default.\n- **Schema evolution**: New columns can be added with `mergeSchema` or `overwriteSchema` options.\n- **Time Travel**: Because the log is immutable and old Parquet files are retained until vacuumed, you can query any prior version of a table.\n- **`OPTIMIZE` and Z-Ordering**: `OPTIMIZE` compacts small files into larger ones. **Z-Ordering** is a multi-dimensional clustering technique that co-locates related data within files, reducing the amount of data scanned for selective queries.\n- **`VACUUM`**: Removes Parquet files no longer referenced by the transaction log, subject to a retention threshold (default 7 days).\n\n```sql\n-- Time Travel by version\nSELECT * FROM events VERSION AS OF 42;\n\n-- Time Travel by timestamp\nSELECT * FROM events TIMESTAMP AS OF '2024-01-15';\n\n-- Optimize with Z-Order\nOPTIMIZE events ZORDER BY (user_id, event_date);\n\n-- Vacuum old files (retain 168 hours)\nVACUUM events RETAIN 168 HOURS;\n```\n\n### Delta Live Tables (DLT)\n\n**DLT** (Delta Live Tables) is a declarative ETL (Extract, Transform, Load) framework built into Databricks. Instead of writing imperative pipeline orchestration code, you declare tables and their dependencies using Python or SQL with `@dlt.table` decorators or `CREATE LIVE TABLE` statements. DLT manages execution order, retries, and data quality expectations automatically.\n\n```python\nimport dlt\nfrom pyspark.sql.functions import col\n\n@dlt.table(comment=\"Raw clickstream events from S3\")\ndef raw_clicks():\n    return spark.readStream.format(\"cloudFiles\").load(\"/mnt/raw/clicks\")\n\n@dlt.table\n@dlt.expect_or_drop(\"valid_user\", \"user_id IS NOT NULL\")\ndef clean_clicks():\n    return dlt.read_stream(\"raw_clicks\").filter(col(\"event_type\") != \"bot\")\n```\n\n**Streaming** and **batch** tables can coexist in the same DLT pipeline. **Expectations** are data quality rules; failing rows can be dropped, quarantined, or allowed through with a warning.\n\n---\n\n## Clusters\n\nA **cluster** is the set of virtual machines that executes Spark workloads. Databricks manages cluster lifecycle on your behalf.\n\n### Cluster Types\n\n| Type | Description |\n|---|---|\n| **All-Purpose Cluster** | Long-lived; used interactively from notebooks. Billed per DBU while running. |\n| **Job Cluster** | Ephemeral; started for a single job run and terminated automatically. More cost-efficient for production. |\n| **SQL Warehouse** (formerly SQL Endpoint) | Optimized for BI (Business Intelligence) queries via Databricks SQL. Supports serverless and classic modes. |\n\n### Cluster Modes\n\n- **Standard** (single-user): Full Spark isolation. Recommended for production.\n- **High Concurrency**: Multiple users share the cluster with process isolation via pre-emptive scheduling. Supports SQL, Python, and R.\n- **Single Node**: Driver only, no workers. Useful for small datasets, local Pandas workloads, or ML model development.\n\n### DBU (Databricks Unit)\n\nA **DBU** is the proprietary billing unit. DBU consumption rate depends on the cluster tier (Standard, Premium, Enterprise) and instance type. Serverless compute abstracts DBU management further by auto-scaling compute within milliseconds.\n\n### Auto Scaling and Auto Termination\n\n**Auto Scaling** adds or removes worker nodes based on pending task backlog. It reduces cost during light workloads but adds warm-up latency. **Auto Termination** shuts down an idle cluster after a configurable timeout, preventing runaway costs.\n\n---\n\n## Databricks Workspace\n\nThe **workspace** is the browser-based collaborative environment containing notebooks, files, repos, experiments, and feature store objects.\n\n### Notebooks\n\nDatabricks **notebooks** support Python, Scala, SQL, and R in a single file using `%python`, `%sql`, `%scala`, `%r`, and `%md` magic commands. Notebooks are versioned and can be run as jobs.\n\n```python\n%python\ndf = spark.read.delta(\"/mnt/delta/sales\")\ndf.groupBy(\"region\").sum(\"revenue\").display()\n```\n\n### Repos (Git Integration)\n\nDatabricks **Repos** connect a workspace folder to a remote Git repository (GitHub, GitLab, Bitbucket, Azure DevOps). Engineers check out branches, commit, and push directly from the UI or via the REST API, enabling CI/CD (Continuous Integration / Continuous Deployment) workflows with notebooks treated as code.\n\n---\n\n## Apache Spark in Databricks\n\nDatabricks is the primary distribution of **Apache Spark**. Understanding Spark internals is essential for writing efficient Databricks code.\n\n### Execution Model\n\n- **Driver**: Orchestrates the job. Hosts the `SparkContext` and the DAG (Directed Acyclic Graph) scheduler.\n- **Executors**: JVM (Java Virtual Machine) processes on worker nodes that execute tasks and cache data.\n- **Task**: The smallest unit of work. One task processes one **partition** of data.\n- **Stage**: A group of tasks that can run in parallel without a shuffle.\n- **Job**: Triggered by an action (e.g., `count()`, `write()`). Broken into stages separated by **shuffle boundaries**.\n\n### Transformations and Actions\n\n- **Transformations** are lazy (e.g., `filter`, `groupBy`, `join`). They build the DAG but do not execute.\n- **Actions** trigger execution (e.g., `count`, `show`, `write`, `collect`).\n\n### Shuffles\n\nA **shuffle** redistributes data across the network to group records with the same key onto the same executor. Shuffles are expensive because they involve serialization, network I/O, and disk writes. Reducing shuffles is a primary performance optimization goal.\n\n### Catalyst Optimizer\n\n**Catalyst** is Spark's query optimizer. It transforms a logical plan (what you wrote) into an optimized physical plan (how Spark will execute it) through four phases: analysis, logical optimization, physical planning, and code generation. **Tungsten** is the code-generation and memory-management layer that produces JVM bytecode for tight loops.\n\n### Adaptive Query Execution (AQE)\n\n**AQE** (Adaptive Query Execution), available since Spark 3.0 and enabled by default in Databricks Runtime, re-optimizes query plans at runtime using actual partition statistics gathered after each shuffle. Key features:\n\n- **Dynamic partition coalescing**: Merges small post-shuffle partitions to avoid task overhead.\n- **Dynamic skew join optimization**: Splits skewed partitions and replicates the matching side.\n- **Dynamic join strategy switching**: Downgrades a sort-merge join to a broadcast join if a table turns out smaller than expected.\n\n### Broadcast Joins\n\nWhen one side of a join fits in executor memory (default threshold 10 MB, tunable via `spark.sql.autoBroadcastJoinThreshold`), Spark broadcasts it to all executors, avoiding a shuffle entirely. This is the most impactful single join optimization available.\n\n```python\nfrom pyspark.sql.functions import broadcast\n\nresult = large_df.join(broadcast(small_df), \"customer_id\")\n```\n\n### Partitioning\n\n- **`repartition(n)`**: Full shuffle. Creates exactly n partitions with even distribution (round-robin or by column hash).\n- **`coalesce(n)`**: Partial shuffle. Reduces partition count by merging local partitions without a full shuffle. Cannot increase partition count.\n- **`spark.sql.shuffle.partitions`**: Controls the number of output partitions after a shuffle (default 200). For large datasets, increase this; for small, decrease it.\n\n### Caching\n\n**`cache()`** and **`persist()`** store a DataFrame's computed result in executor memory (and optionally disk). Useful when a DataFrame is reused multiple times in the same job. Over-caching evicts other data from executor memory, so cache selectively.\n\n```python\n# Cache with specific storage level\nfrom pyspark import StorageLevel\ndf.persist(StorageLevel.MEMORY_AND_DISK)\n```\n\n---\n\n## Databricks Runtime (DBR)\n\n**DBR** (Databricks Runtime) is the set of core libraries (Spark, Delta Lake, Python, Java) plus Databricks-specific optimizations packaged into a cluster image. Key variants:\n\n- **DBR Standard**: Base runtime.\n- **DBR ML** (Machine Learning): Adds MLflow, scikit-learn, TensorFlow, PyTorch, XGBoost, and GPU support.\n- **DBR Photon**: Includes **Photon**, a C++ vectorized query engine that accelerates SQL and DataFrame operations by operating on columnar batches rather than row-by-row. Photon delivers significant speedups for scan-heavy, aggregation-heavy workloads.\n\n---\n\n## Unity Catalog\n\n**Unity Catalog** (UC) is the centralized governance layer for Databricks, providing a three-level namespace and fine-grained access control across all workspaces in an account.\n\n### Three-Level Namespace\n\n```\ncatalog.schema.table\n-- Example:\nhive_metastore.default.orders   -- legacy\nmain.sales.orders               -- Unity Catalog\n```\n\n### Key UC Concepts\n\n- **Metastore**: The top-level container for Unity Catalog metadata. One metastore per cloud region per Databricks account.\n- **Catalog**: The first namespace level. Analogous to a database in a warehouse.\n- **Schema**: The second level. Contains tables, views, volumes, and functions.\n- **Table**: **Managed** (UC owns the data files; dropping the table deletes the data) or **External** (UC references data in a user-controlled location; dropping the table leaves the data).\n- **Volume**: A Unity Catalog object for non-tabular files (raw CSVs, images, models) stored in cloud object storage.\n- **Data Lineage**: UC automatically tracks column-level and table-level lineage across notebooks, jobs, and SQL queries.\n- **Row and Column Filters**: Fine-grained access control at the row or column level using SQL functions, enabling PII (Personally Identifiable Information) masking without duplicating tables.\n\n```sql\n-- Grant read access\nGRANT SELECT ON TABLE main.sales.orders TO `analysts`;\n\n-- Create a column mask\nCREATE FUNCTION mask_ssn(ssn STRING)\n  RETURN CASE WHEN is_account_group_member('pii_readers') THEN ssn ELSE '***-**-****' END;\n\nALTER TABLE main.hr.employees\n  ALTER COLUMN ssn SET MASK mask_ssn;\n```\n\n---\n\n## Databricks SQL\n\n**Databricks SQL** (DBSQL) is a dedicated query interface for analysts and BI tools. It uses **SQL Warehouses** (serverless or classic) to run queries against Delta Lake tables.\n\n- **Serverless SQL Warehouse**: Compute spins up in seconds from Databricks-managed infrastructure; no cluster configuration required.\n- **Query History and Query Profile**: Every query has a visual execution profile showing stages, tasks, spill, skew, and time spent.\n- **Dashboards**: Native drag-and-drop dashboards built on SQL query results. A newer AI-assisted dashboard experience (Lakeview) is also available.\n- **Alerts**: Scheduled queries that trigger notifications when a result crosses a threshold.\n\n---\n\n## Structured Streaming\n\nDatabricks supports **Structured Streaming**, Spark's micro-batch and continuous stream processing model. Streams are expressed as DataFrames with a `readStream` source and `writeStream` sink.\n\n### Triggers\n\n| Trigger | Behavior |\n|---|---|\n| `processingTime=\"10 seconds\"` | Micro-batch every N seconds |\n| `once=True` | Process all available data in one batch, then stop |\n| `availableNow=True` | Like `once` but respects `maxFilesPerTrigger` / `maxBytesPerTrigger` |\n| `continuous=\"1 second\"` | Experimental true continuous mode |\n\n### Checkpointing\n\nA **checkpoint** directory stores the streaming query's progress (offsets processed) and the state store. It is mandatory for fault tolerance and exactly-once semantics.\n\n```python\n(\n    df.writeStream\n    .format(\"delta\")\n    .outputMode(\"append\")\n    .option(\"checkpointLocation\", \"/mnt/checkpoints/my_stream\")\n    .trigger(processingTime=\"30 seconds\")\n    .start(\"/mnt/delta/output\")\n)\n```\n\n### Watermarks\n\nA **watermark** tells the engine how late arriving events can be and still be included in a window aggregation. Events older than `current_max_event_time - watermark_threshold` are dropped, allowing the engine to discard state for closed windows.\n\n```python\nfrom pyspark.sql.functions import window\n\ndf_with_watermark = (\n    events\n    .withWatermark(\"event_time\", \"10 minutes\")\n    .groupBy(window(\"event_time\", \"5 minutes\"), \"user_id\")\n    .count()\n)\n```\n\n### Auto Loader\n\n**Auto Loader** (`cloudFiles` format) is Databricks' optimized mechanism for incrementally ingesting new files from cloud storage. It uses file notification services (SNS/SQS on AWS, Event Grid on Azure) rather than listing the entire directory, making it efficient at scale. It integrates natively with DLT.\n\n```python\ndf = (\n    spark.readStream\n    .format(\"cloudFiles\")\n    .option(\"cloudFiles.format\", \"json\")\n    .option(\"cloudFiles.inferColumnTypes\", \"true\")\n    .load(\"s3://my-bucket/raw/events/\")\n)\n```\n\n---\n\n## MLflow\n\n**MLflow** is an open-source ML lifecycle management platform that Databricks created and now hosts natively. Every Databricks workspace has a managed MLflow Tracking Server.\n\n### Core Components\n\n- **Tracking**: Log parameters, metrics, tags, and artifacts (model files, plots) for each training run. Runs are grouped into **experiments**.\n- **Model Registry**: A centralized store for versioned models with lifecycle stages: `None`, `Staging`, `Production`, `Archived`.\n- **Projects**: Packaging format for reproducible ML code.\n- **Models**: A standard format for packaging models with a `predict()` interface, deployable to REST endpoints, Spark UDFs, or batch inference jobs.\n\n```python\nimport mlflow\nimport mlflow.sklearn\nfrom sklearn.ensemble import RandomForestClassifier\n\nwith mlflow.start_run():\n    model = RandomForestClassifier(n_estimators=100, max_depth=5)\n    model.fit(X_train, y_train)\n    mlflow.log_param(\"n_estimators\", 100)\n    mlflow.log_metric(\"accuracy\", accuracy)\n    mlflow.sklearn.log_model(model, \"random_forest_model\")\n```\n\n### Unity Catalog Model Registry\n\nThe newer **UC Model Registry** stores models within the three-level namespace (`catalog.schema.model_name`) and inherits UC's access control, lineage, and audit logging.\n\n---\n\n## Feature Store\n\nThe **Databricks Feature Store** is a centralized repository for ML features, enabling feature reuse across teams and ensuring that features used in training match those served at inference time (preventing **training-serving skew**).\n\n- Features are defined as Python functions and materialized as Delta tables.\n- A **training set** is created by joining a label table with feature lookups; the join keys and feature table references are stored in the model's metadata.\n- At inference, the Feature Store automatically retrieves the correct features given the primary key.\n\n---\n\n## Databricks Jobs and Workflows\n\nA **Databricks Job** is a scheduled or triggered execution of a notebook, Python script, JAR, or DLT pipeline. **Workflows** (the multi-task job UI) support DAG-based orchestration of dependent tasks with retry policies, timeout controls, and email/webhook notifications.\n\n### Key Job Concepts\n\n- **Task dependencies**: Tasks can run sequentially, in parallel, or in a diamond DAG pattern.\n- **Job Clusters vs. All-Purpose Clusters**: Job clusters are strongly preferred for production to avoid resource contention and reduce cost.\n- **Repair Run**: Rerun only the failed and downstream tasks in a job run, preserving successful task outputs.\n- **Dynamic Task Values**: Tasks can emit values via `dbutils.jobs.taskValues.set()` and downstream tasks read them via `dbutils.jobs.taskValues.get()`.\n\n```python\n# Emit a value\ndbutils.jobs.taskValues.set(key=\"record_count\", value=df.count())\n\n# Consume in a downstream task\ncount = dbutils.jobs.taskValues.get(taskKey=\"upstream_task\", key=\"record_count\")\n```\n\n---\n\n## dbutils\n\n**`dbutils`** is a Databricks utility library available in notebooks and jobs.\n\n| Module | Purpose |\n|---|---|\n| `dbutils.fs` | Interact with DBFS and mounted storage (ls, cp, rm, mkdirs) |\n| `dbutils.secrets` | Read secrets from a secret scope without exposing them in code |\n| `dbutils.widgets` | Create notebook input widgets (text, dropdown, combobox, multiselect) |\n| `dbutils.notebook` | Run child notebooks (`run`) and return values (`exit`) |\n| `dbutils.jobs` | Pass task values between workflow tasks |\n\n```python\n# Read a secret (value never printed in notebook output)\ntoken = dbutils.secrets.get(scope=\"my-scope\", key=\"api-token\")\n\n# List files\ndbutils.fs.ls(\"/mnt/delta/sales\")\n```\n\n---\n\n## DBFS (Databricks File System)\n\n**DBFS** (Databricks File System) is an abstraction layer over cloud object storage mounted into every cluster at `/dbfs`. It supports standard file operations and exposes Spark paths starting with `dbfs:/`. While DBFS mounts (`/mnt/...`) are still common, Unity Catalog Volumes are the preferred modern alternative for non-tabular data, as they support fine-grained access control.\n\n---\n\n## Secrets Management\n\nDatabricks **Secrets** allows storing credentials (API keys, passwords, connection strings) in **secret scopes** backed by Databricks or Azure Key Vault. Secrets are redacted in notebook outputs. The Databricks CLI (Command-Line Interface) is used to create scopes and store secrets.\n\n```bash\n# Create a secret scope\ndatabricks secrets create-scope --scope my-scope\n\n# Put a secret\ndatabricks secrets put --scope my-scope --key db-password\n```\n\n---\n\n## Performance Tuning Deep Dive\n\n### Data Skew\n\n**Data skew** occurs when some partitions contain significantly more data than others, causing a few slow tasks (**stragglers**) to dominate job runtime. Mitigations:\n\n- Enable AQE skew join handling (`spark.sql.adaptive.skewJoin.enabled=true`).\n- Salting: Add a random integer suffix to the join key of the skewed table and replicate the other table's matching rows.\n- Filter the skewed key separately and union results.\n\n### Small Files Problem\n\nFrequent streaming micro-batches or poorly configured partitioned writes accumulate millions of small Parquet files, causing excessive S3/ADLS LIST calls and slow reads. Solutions:\n\n- **`OPTIMIZE`** on Delta tables compacts small files.\n- Configure `delta.autoOptimize.autoCompact=true` and `delta.autoOptimize.optimizeWrite=true` at the table or session level. **Optimized Writes** automatically coalesces output files to the target size (default 128 MB) before writing.\n\n### Spill\n\n**Spill** occurs when a shuffle or aggregation exceeds executor memory and overflows to disk. Spill drastically slows execution. Remedies: increase executor memory, reduce shuffle partition count, use more selective filters before the shuffle, or restructure the query to reduce cardinality before grouping.\n\n### Predicate Pushdown and Column Pruning\n\nCatalyst automatically pushes `WHERE` clause filters down to the file scan level (**predicate pushdown**) and reads only required columns (**column pruning**). These optimizations rely on Parquet's columnar format and Delta's file-level statistics stored in the transaction log.\n\n---\n\n## Security and Compliance\n\n- **Workspace-level isolation**: Unity Catalog enforces data access at the workspace and user level.\n- **IP Access Lists**: Restrict workspace access to trusted IP ranges.\n- **Table ACLs** (legacy, pre-Unity Catalog): `GRANT`/`REVOKE` on the Hive metastore.\n- **Audit Logs**: Databricks emits detailed audit events (login, cluster start, query execution, data access) to cloud storage or a SIEM (Security Information and Event Management) system.\n- **Customer-Managed Keys**: Encrypt the workspace's notebook storage and cluster EBS (Elastic Block Store) volumes with customer-provided KMS (Key Management Service) keys.\n- **Private Link / VNet Injection**: Deploy clusters into a customer-managed VNet (Virtual Network) to eliminate data traversing the public internet.\n\n---\n\n## Databricks Asset Bundles (DAB)\n\n**DAB** (Databricks Asset Bundles) is the modern IaC (Infrastructure as Code) approach for deploying Databricks resources. A `databricks.yml` file defines jobs, pipelines, clusters, and permissions declaratively. Bundles integrate with CI/CD pipelines and support environment-specific overrides (dev, staging, production).\n\n```yaml\n# databricks.yml\nbundle:\n  name: my_etl_project\n\nresources:\n  jobs:\n    ingest_job:\n      name: \"Ingest Events\"\n      tasks:\n        - task_key: ingest\n          notebook_task:\n            notebook_path: ./notebooks/ingest\n          job_cluster_key: main_cluster\n      job_clusters:\n        - job_cluster_key: main_cluster\n          new_cluster:\n            spark_version: \"14.3.x-scala2.12\"\n            node_type_id: i3.xlarge\n            num_workers: 4\n```\n\n---\n\n## Serverless Compute\n\nDatabricks **Serverless** moves cluster management to Databricks-managed infrastructure, eliminating cold-start latency (sub-second warm-up), removing the need to size clusters, and billing at per-second granularity. Serverless is available for SQL Warehouses, Workflows (job compute), and notebooks. The trade-off is less control over instance types and configurations.\n\n---\n\n## Integration Ecosystem\n\n- **Apache Kafka**: Databricks reads from and writes to Kafka using the `kafka` source/sink in Structured Streaming.\n- **dbt (Data Build Tool)**: dbt Core and dbt Cloud connect to Databricks SQL Warehouses, enabling SQL-based transformation workflows with testing and documentation.\n- **Power BI / Tableau**: Connect via the Databricks JDBC/ODBC driver or the native Power BI connector to SQL Warehouses.\n- **Terraform**: The Databricks Terraform provider manages workspaces, clusters, permissions, and Unity Catalog objects as code.\n- **GitHub Actions / Azure DevOps**: CI/CD pipelines deploy notebooks and jobs via the Databricks CLI or DABs.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is the Lakehouse architecture, and why was it introduced?",
+      "a": "The Lakehouse combines the low-cost, open-format storage of a data lake with the ACID transaction guarantees and schema enforcement of a data warehouse. It was introduced to eliminate the need for a separate, expensive warehouse layer while still delivering reliable, queryable data from cloud object storage."
+    },
+    {
+      "id": 2,
+      "q": "What is Delta Lake, and how does it bring ACID transactions to object storage?",
+      "a": "Delta Lake is an open-source storage format that maintains a transaction log (`_delta_log`) as a sequence of JSON files on object storage. Every read reconstructs table state by replaying the log, providing atomicity and consistent snapshots without a traditional database engine."
+    },
+    {
+      "id": 3,
+      "q": "What information is stored in the Delta Lake transaction log?",
+      "a": "Each log entry records the action taken (add file, remove file, update metadata, commit info) plus file-level statistics such as min/max values per column. These statistics are used by the query optimizer for data skipping without reading Parquet files."
+    },
+    {
+      "id": 4,
+      "q": "How does Delta Lake Time Travel work, and what enables it?",
+      "a": "Time Travel lets you query a Delta table as it existed at a specific version number or timestamp by replaying the transaction log up to that point. The underlying Parquet data files are retained until explicitly removed by `VACUUM`, which is what makes historical queries possible."
+    },
+    {
+      "id": 5,
+      "q": "What does the `VACUUM` command do, and what is the default retention period?",
+      "a": "`VACUUM` deletes Parquet files that are no longer referenced by the current transaction log and are older than the retention threshold. The default retention period is 7 days (168 hours); setting it lower risks breaking Time Travel and concurrent reads."
+    },
+    {
+      "id": 6,
+      "q": "What does `OPTIMIZE` do on a Delta table, and when should you run it?",
+      "a": "`OPTIMIZE` compacts many small Parquet files into fewer, larger ones (targeting 1 GB per file by default), improving read performance by reducing the number of files scanned. It should be run regularly on tables that receive frequent small writes, such as streaming sinks or heavily partitioned tables."
+    },
+    {
+      "id": 7,
+      "q": "What is Z-Ordering, and how does it differ from Hive-style partitioning?",
+      "a": "Z-Ordering co-locates records with similar values across multiple columns within the same set of files using a space-filling curve, enabling data skipping for multi-column predicates. Hive-style partitioning creates separate directory hierarchies per partition value, which works well for single high-cardinality dimensions but causes small-file problems at fine granularity."
+    },
+    {
+      "id": 8,
+      "q": "What is schema enforcement in Delta Lake, and how do you relax it?",
+      "a": "Schema enforcement rejects writes whose DataFrame schema does not match the table's declared schema, preventing accidental data corruption. You can relax it by enabling `mergeSchema` (for additive changes like new columns) or `overwriteSchema` (to fully replace the schema) as write options."
+    },
+    {
+      "id": 9,
+      "q": "What is the difference between a managed and an external Delta table in Unity Catalog?",
+      "a": "A managed table's data files are stored in a UC-controlled location; dropping the table deletes the data. An external table references data in a user-specified cloud path; dropping the table metadata leaves the underlying files intact."
+    },
+    {
+      "id": 10,
+      "q": "What is the purpose of Delta Live Tables (DLT), and how does it differ from hand-written Spark jobs?",
+      "a": "DLT is a declarative ETL framework where you define tables and their dependencies; DLT handles execution ordering, retries, and data quality enforcement automatically. Hand-written Spark jobs require imperative orchestration code, manual dependency management, and separate data quality checks."
+    },
+    {
+      "id": 11,
+      "q": "What are DLT Expectations, and what are the three enforcement modes?",
+      "a": "Expectations are named data quality rules declared with `@dlt.expect`. In `warn` mode, violating rows are passed through but flagged in metrics. In `drop` mode, violating rows are silently dropped. In `fail` mode, any violation fails the entire pipeline update."
+    },
+    {
+      "id": 12,
+      "q": "What is the difference between an All-Purpose Cluster and a Job Cluster?",
+      "a": "An All-Purpose Cluster is long-lived and used interactively from notebooks; it accumulates cost while running even when idle. A Job Cluster is ephemeral, created at job start and terminated at job end, making it significantly more cost-efficient for scheduled production workloads."
+    },
+    {
+      "id": 13,
+      "q": "What is a Databricks Unit (DBU), and what factors affect its consumption rate?",
+      "a": "A DBU is the billing unit for Databricks compute, representing a normalized hour of processing capacity. Consumption rate is determined by the cluster tier (Standard, Premium, Enterprise), the Spark runtime variant (Standard vs. Photon vs. ML), and the cloud instance type."
+    },
+    {
+      "id": 14,
+      "q": "What is Photon, and for what workload types does it provide the most benefit?",
+      "a": "Photon is a C++ vectorized query engine included in Databricks Runtime that processes data in columnar batches, bypassing JVM overhead. It provides the greatest speedup for scan-heavy and aggregation-heavy SQL and DataFrame workloads; it does not accelerate RDD-based Python code."
+    },
+    {
+      "id": 15,
+      "q": "Explain the Spark execution model: how does a DataFrame action become tasks on executors?",
+      "a": "Calling an action triggers the Catalyst optimizer to compile a logical plan into a physical plan, which the DAG scheduler divides into stages separated by shuffle boundaries. Each stage consists of tasks, one per input partition, that are dispatched to executor JVMs for parallel execution."
+    },
+    {
+      "id": 16,
+      "q": "What is the difference between a transformation and an action in Spark?",
+      "a": "Transformations are lazy operations that build the DAG plan without executing (e.g., `filter`, `join`, `groupBy`). Actions trigger execution and return a result or write data (e.g., `count`, `show`, `write`). Nothing runs until an action is called."
+    },
+    {
+      "id": 17,
+      "q": "What is a Spark shuffle, and why is it expensive?",
+      "a": "A shuffle redistributes data across the network so that records sharing the same key land on the same executor, as required by operations like `groupBy` or `join`. It is expensive because it involves serialization, disk writes, network transfer, and deserialization — often the dominant cost in a Spark job."
+    },
+    {
+      "id": 18,
+      "q": "What is Adaptive Query Execution (AQE), and what are its three main optimizations?",
+      "a": "AQE re-optimizes query plans at runtime using actual shuffle statistics. Its three main optimizations are: dynamically coalescing small post-shuffle partitions, splitting skewed partitions to fix slow straggler tasks, and switching a sort-merge join to a broadcast join if a table is smaller than expected."
+    },
+    {
+      "id": 19,
+      "q": "When does Spark use a broadcast join, and how do you force one explicitly?",
+      "a": "Spark uses a broadcast join automatically when one side of the join is below `spark.sql.autoBroadcastJoinThreshold` (default 10 MB). You can force it explicitly by wrapping the smaller DataFrame with the `broadcast()` hint, which sends the entire table to every executor to avoid a shuffle."
+    },
+    {
+      "id": 20,
+      "q": "What is the difference between `repartition` and `coalesce`?",
+      "a": "`repartition(n)` performs a full shuffle and can both increase and decrease partition count, producing evenly distributed partitions. `coalesce(n)` avoids a full shuffle by merging local partitions and can only decrease partition count, making it faster but potentially producing uneven partitions."
+    },
+    {
+      "id": 21,
+      "q": "What is data skew in Spark, and what are the main strategies to address it?",
+      "a": "Data skew occurs when some partitions hold far more records than others, causing a few slow tasks to block job completion. Strategies include enabling AQE's skew join optimization, salting join keys with a random suffix to split skewed partitions, and filtering or pre-aggregating skewed keys separately."
+    },
+    {
+      "id": 22,
+      "q": "What is spill in Spark, and how do you diagnose and reduce it?",
+      "a": "Spill occurs when a shuffle or aggregation exceeds available executor memory and overflows intermediate data to disk, drastically slowing execution. You diagnose it in the Spark UI Stage detail under 'Shuffle Spill (Disk)'. Reducing spill involves increasing executor memory, using fewer shuffle partitions, filtering data before shuffles, or restructuring aggregations to reduce cardinality earlier."
+    },
+    {
+      "id": 23,
+      "q": "What does `spark.sql.shuffle.partitions` control, and how should you tune it?",
+      "a": "It sets the number of output partitions after a shuffle operation (default 200). For large datasets, increase it to avoid large partitions that spill; for small datasets, decrease it to avoid excessive task overhead and small files. With AQE enabled, dynamic partition coalescing partially handles this automatically."
+    },
+    {
+      "id": 24,
+      "q": "What is the Catalyst optimizer, and what phases does it go through?",
+      "a": "Catalyst is Spark's rule-based and cost-based query optimizer that transforms user code into an efficient physical execution plan. It processes the query through analysis (resolve references), logical optimization (apply rewrite rules like predicate pushdown and constant folding), physical planning (select join strategies), and code generation (produce JVM bytecode via Tungsten)."
+    },
+    {
+      "id": 25,
+      "q": "How does Databricks Structured Streaming achieve fault tolerance?",
+      "a": "Structured Streaming uses a checkpoint directory to durably record the offsets of data already processed (progress metadata) and the state store for stateful aggregations. On restart, the engine recovers its exact position and state from the checkpoint, providing end-to-end exactly-once semantics with Delta Lake sinks."
+    },
+    {
+      "id": 26,
+      "q": "What are watermarks in Structured Streaming, and what problem do they solve?",
+      "a": "A watermark defines the maximum acceptable lateness for event-time data in a windowed aggregation. Events older than `max_event_time - watermark_threshold` are dropped, and the engine can discard in-memory state for windows that are guaranteed to be closed, bounding memory usage in long-running streams."
+    },
+    {
+      "id": 27,
+      "q": "What is Auto Loader, and why is it preferred over listing a directory for incremental ingestion?",
+      "a": "Auto Loader uses cloud-native file notification services (SNS/SQS on AWS, Azure Event Grid) to detect new files incrementally, avoiding the O(n) overhead of listing an entire bucket. This makes it efficient even with billions of existing files and provides schema inference and schema evolution out of the box."
+    },
+    {
+      "id": 28,
+      "q": "What are the available Structured Streaming trigger types, and when would you use `availableNow`?",
+      "a": "`processingTime` runs micro-batches at fixed intervals for near-real-time latency. `once` processes all available data in one batch and stops. `availableNow` also processes all available data and stops, but respects rate limits like `maxFilesPerTrigger`, making it suitable for cost-efficient scheduled batch-style runs with very large backlogs."
+    },
+    {
+      "id": 29,
+      "q": "What is Unity Catalog, and what three-level namespace does it introduce?",
+      "a": "Unity Catalog is Databricks' centralized governance layer providing fine-grained access control, data lineage, and auditing across all workspaces in an account. It introduces the namespace `catalog.schema.table`, replacing the two-level `database.table` of the legacy Hive metastore."
+    },
+    {
+      "id": 30,
+      "q": "What is a Unity Catalog Volume, and how does it differ from a Delta table?",
+      "a": "A Volume is a UC object for non-tabular files (CSVs, images, model binaries) stored in cloud object storage, governed by UC's access control like tables. Unlike a Delta table, it has no schema and stores raw files rather than structured, queryable data."
+    },
+    {
+      "id": 31,
+      "q": "How do Unity Catalog row and column filters work, and what is the main benefit?",
+      "a": "Row filters are SQL functions applied automatically at query time to restrict which rows a user sees; column masks replace sensitive column values with transformed output based on the user's group membership. The main benefit is centralizing PII protection and access control logic on the table itself rather than duplicating it across views or application code."
+    },
+    {
+      "id": 32,
+      "q": "What is data lineage in Unity Catalog, and at what granularity does it operate?",
+      "a": "UC automatically tracks how data flows between tables and columns across notebooks, jobs, and SQL queries executed against UC-managed objects. It operates at column-level granularity, showing which source columns contributed to a target column, enabling impact analysis and compliance reporting."
+    },
+    {
+      "id": 33,
+      "q": "What is MLflow, and what are its four core components?",
+      "a": "MLflow is an open-source ML lifecycle platform integrated natively into Databricks. Its four core components are: Tracking (logging parameters, metrics, and artifacts per run), Model Registry (versioned model storage with lifecycle stages), Projects (packaging format for reproducible code), and Models (standardized model format deployable to multiple targets)."
+    },
+    {
+      "id": 34,
+      "q": "What is training-serving skew in ML pipelines, and how does the Databricks Feature Store address it?",
+      "a": "Training-serving skew occurs when features computed during model training differ from those served at inference time due to inconsistent logic or data freshness, degrading model performance in production. The Feature Store addresses this by defining features as versioned Delta tables with a canonical computation function, ensuring the same code and data path is used during both training and inference."
+    },
+    {
+      "id": 35,
+      "q": "What is a Databricks Job Cluster, and what is the 'Repair Run' feature?",
+      "a": "A Job Cluster is an ephemeral cluster created at job start and destroyed at completion, minimizing cost. Repair Run allows restarting a failed multi-task workflow from the point of failure, re-executing only the failed task and its downstream dependents while preserving the results of already-successful tasks."
+    },
+    {
+      "id": 36,
+      "q": "What are Databricks Task Values, and how are they used across workflow tasks?",
+      "a": "Task Values allow a task to emit a named key-value pair via `dbutils.jobs.taskValues.set()`, which downstream tasks can read via `dbutils.jobs.taskValues.get()`. This enables passing runtime-computed metadata (such as record counts, file paths, or model versions) between tasks without writing to shared storage."
+    },
+    {
+      "id": 37,
+      "q": "What is `dbutils.secrets`, and why should secrets never be interpolated into print statements?",
+      "a": "`dbutils.secrets.get()` retrieves a secret value from a scoped vault (Databricks-managed or Azure Key Vault) and returns it as a string. Databricks automatically redacts secret values in notebook cell output, but interpolating them into strings passed to `print()` or logging functions can expose them in application logs or downstream systems."
+    },
+    {
+      "id": 38,
+      "q": "What is DBFS, and why are Unity Catalog Volumes preferred over DBFS mounts for new projects?",
+      "a": "DBFS is a file-system abstraction over cloud object storage mounted at `/dbfs` in every cluster, historically used to simplify file access. UC Volumes are preferred because they are governed by Unity Catalog's fine-grained access control and lineage tracking, whereas DBFS mounts have no per-user or per-table permissions."
+    },
+    {
+      "id": 39,
+      "q": "What is Databricks Serverless compute, and what are its trade-offs vs. classic clusters?",
+      "a": "Serverless compute delegates cluster provisioning to Databricks-managed infrastructure, offering sub-second start times, automatic right-sizing, and per-second billing. The trade-offs are less control over instance types, no ability to install custom system libraries at the OS level, and potential for higher per-DBU cost at sustained high utilization compared to reserved instances."
+    },
+    {
+      "id": 40,
+      "q": "What is Databricks Asset Bundles (DAB), and what problem does it solve over deploying notebooks manually?",
+      "a": "DABs define Databricks resources (jobs, DLT pipelines, clusters, permissions) in a `databricks.yml` file, enabling version-controlled, environment-parameterized deployments via CI/CD pipelines. Manual notebook deployment has no environment differentiation, no change history, and no automated validation."
+    },
+    {
+      "id": 41,
+      "q": "What is the Databricks Runtime ML variant, and what does it include beyond the standard runtime?",
+      "a": "DBR ML is a Databricks Runtime variant pre-installed with popular ML libraries including MLflow, scikit-learn, TensorFlow, PyTorch, XGBoost, and Hugging Face Transformers, plus GPU support. It eliminates the need to install these libraries manually and ensures version compatibility across them."
+    },
+    {
+      "id": 42,
+      "q": "What is Optimized Writes in Delta Lake, and how does it interact with streaming micro-batches?",
+      "a": "Optimized Writes automatically coalesces the output of a write operation into fewer, larger Parquet files (targeting ~128 MB each) before committing to the Delta log. For streaming workloads that produce many small micro-batch files, enabling this at the table level (`delta.autoOptimize.optimizeWrite=true`) significantly reduces the small-file accumulation problem without requiring a separate `OPTIMIZE` job."
+    },
+    {
+      "id": 43,
+      "q": "What is Auto Compaction in Delta Lake, and how does it differ from running `OPTIMIZE` manually?",
+      "a": "Auto Compaction (`delta.autoOptimize.autoCompact=true`) triggers a lightweight compaction automatically after each write if the table has accumulated enough small files, running asynchronously after the write commits. Manual `OPTIMIZE` gives more control (including Z-Ordering support) but must be scheduled explicitly and blocks concurrent writes on some configurations."
+    },
+    {
+      "id": 44,
+      "q": "How does predicate pushdown work in Databricks, and what must be true for it to be effective?",
+      "a": "Predicate pushdown means Catalyst injects `WHERE` clause filters into the file scan, using Delta's per-file column statistics to skip entire files whose min/max ranges don't contain the queried values. For it to be effective, the filtered column must have statistics collected (which Delta does by default for the first 32 columns), and the data must be sorted or clustered on that column to maximize file skipping."
+    },
+    {
+      "id": 45,
+      "q": "What is Databricks SQL (DBSQL) Serverless Warehouse, and how does it differ from a Classic SQL Warehouse?",
+      "a": "A Serverless SQL Warehouse runs on Databricks-managed compute that starts in seconds and scales automatically without cluster configuration, offering the fastest time-to-query. A Classic SQL Warehouse provisions compute in the customer's own cloud account, offering more control over instance types and VNet placement, but with longer start times and explicit cluster sizing."
+    },
+    {
+      "id": 46,
+      "q": "What is the Photon engine's execution model, and at which layer of the Spark stack does it operate?",
+      "a": "Photon is a native C++ vectorized execution engine that replaces Spark's JVM-based code-generated row-iterator model for SQL and DataFrame operations. It operates at the physical plan execution layer, processing data in dense columnar batches (vectorized) and eliminating JVM overhead like garbage collection pauses and boxing."
+    },
+    {
+      "id": 47,
+      "q": "What happens when you call `cache()` on a DataFrame and then modify the underlying Delta table?",
+      "a": "Calling `cache()` materializes the DataFrame's result in executor memory at that point in time. If the underlying Delta table is subsequently updated, the cached DataFrame becomes stale because Spark's cache is not aware of Delta's transaction log. You must call `unpersist()` and recompute to see updated data."
+    },
+    {
+      "id": 48,
+      "q": "In a Structured Streaming `foreachBatch` sink, how do you achieve exactly-once semantics when writing to a non-Delta target?",
+      "a": "`foreachBatch` provides each micro-batch as a static DataFrame along with a unique `batchId`. To achieve exactly-once semantics, the function must be idempotent: use the `batchId` as an idempotency key to detect and skip re-processing of already-committed batches, typically by writing to a target system that supports conditional writes or deduplication."
+    },
+    {
+      "id": 49,
+      "q": "What is the `MERGE INTO` statement in Delta Lake, and what are common use cases?",
+      "a": "`MERGE INTO` is a DML (Data Manipulation Language) operation that atomically upserts data — inserting new rows and updating or deleting existing ones based on a match condition — in a single ACID transaction. Common use cases include CDC (Change Data Capture) ingestion, SCD (Slowly Changing Dimension) type 1 and type 2 patterns, and deduplication."
+    },
+    {
+      "id": 50,
+      "q": "What are the security implications of using `%run` in Databricks notebooks?",
+      "a": "`%run` executes a child notebook in the same Python scope and cluster session as the calling notebook, meaning all variables, imports, and secrets defined in the child are accessible in the parent. This makes secret management via `dbutils.secrets` risky if a `%run` chain unintentionally exposes credentials to less-trusted notebook code or logs."
+    },
+    {
+      "id": 51,
+      "q": "How does Liquid Clustering differ from traditional Hive-style partitioning and Z-Ordering in Delta Lake?",
+      "a": "Liquid Clustering (introduced in Databricks Runtime 13.3) is an incremental, online clustering strategy that co-locates data by clustering keys without requiring the query-time rewrite that `OPTIMIZE ZORDER BY` performs. Unlike Hive partitioning, it does not create directory hierarchies or lock in a static partition scheme, and unlike periodic Z-Order compactions it incrementally reorganizes data during writes, reducing maintenance overhead."
+    },
+    {
+      "id": 52,
+      "q": "How does Unity Catalog enforce access control when a user queries a Delta table through a Databricks SQL Warehouse?",
+      "a": "The SQL Warehouse runs in a serverless or classic compute environment where every query is intercepted by the Unity Catalog service before execution. UC checks the calling user's privileges (SELECT, MODIFY, etc.) at the catalog, schema, and table levels, applies any row filters or column masks defined on the table, and then allows or denies the scan — all transparently within the query engine."
+    },
+    {
+      "id": 53,
+      "q": "What is Delta Sharing, and how does it differ from granting Unity Catalog access to an external user?",
+      "a": "Delta Sharing is an open protocol for sharing live Delta Lake data with recipients outside your Databricks account — including non-Databricks users — without copying the data. Granting UC access requires the recipient to have a Databricks identity in your account; Delta Sharing uses a bearer token and a REST endpoint, allowing any compatible client (Power BI, pandas, spark) to read the shared data directly."
+    },
+    {
+      "id": 54,
+      "q": "What is the purpose of the `_change_data` column in a Delta table's CDC feed, and how do you consume it?",
+      "a": "When Change Data Feed (CDF) is enabled on a Delta table, each row written includes a `_change_type` column (`insert`, `update_preimage`, `update_postimage`, `delete`) that records the DML operation. You consume it via `spark.readStream.option('readChangeFeed', 'true')` or `spark.read.option('readChangeFeed', 'true').option('startingVersion', n)` to build incremental downstream pipelines without full table scans."
+    },
+    {
+      "id": 55,
+      "q": "How would you design a cost-efficient daily batch pipeline in Databricks that processes 500 GB of new Delta data?",
+      "a": "Use a scheduled Workflow with a Job Cluster (terminated automatically at completion) sized with autoscaling between a minimum and maximum worker count. Use `trigger(availableNow=True)` if the pipeline is stream-based, or a batch Delta read with `readStream` and a version watermark. Write to a Delta sink with Optimized Writes enabled, then schedule `OPTIMIZE` with Z-Ordering on commonly filtered columns to maintain read performance."
+    },
+    {
+      "id": 56,
+      "q": "What are the implications of setting `spark.sql.adaptive.enabled=false` in production?",
+      "a": "Disabling AQE forces the optimizer to rely entirely on pre-execution statistics, which are often inaccurate for intermediate shuffle output. You lose dynamic partition coalescing (leading to excessive small tasks), skew join optimization (causing straggler tasks), and dynamic join strategy switching (potentially running avoidable sort-merge joins). Production workloads should nearly always leave AQE enabled."
+    },
+    {
+      "id": 57,
+      "q": "How does MLflow Model Registry integrate with CI/CD to gate a model promotion to Production?",
+      "a": "A CI/CD pipeline trains and logs a model to the Staging stage of the MLflow Model Registry using the API. Automated validation tests (data quality, performance threshold checks) run against the Staging version. On passing, the pipeline calls `MlflowClient().transition_model_version_stage()` to promote the model to Production. Webhook notifications can trigger downstream redeployment of serving infrastructure."
+    },
+    {
+      "id": 58,
+      "q": "What is the difference between `outputMode('append')`, `outputMode('complete')`, and `outputMode('update')` in Structured Streaming?",
+      "a": "`append` emits only new rows since the last trigger, valid for operations that never modify existing output rows (raw ingestion, stateless transformations). `complete` rewrites the entire result table each trigger, used for global aggregations where all rows can change. `update` emits only rows that changed since the last trigger, used for stateful aggregations where rewriting everything is too expensive."
+    },
+    {
+      "id": 59,
+      "q": "How does Databricks Repos support CI/CD workflows for notebook-based projects?",
+      "a": "Repos sync a workspace directory to a remote Git branch, allowing engineers to create feature branches, commit changes, and open pull requests from within the Databricks UI or via the REST API. CI pipelines can deploy notebooks to target workspaces by checking out the main branch into a Repo object using the API, treating notebooks as first-class code artifacts subject to code review."
+    },
+    {
+      "id": 60,
+      "q": "A Databricks job finishes 40% slower than expected. Walk through the diagnostic steps you would take using the Spark UI.",
+      "a": "Start with the Stages tab to identify the slowest stage and check for high shuffle read/write bytes, which signals an expensive shuffle. Inspect the Tasks tab for that stage to see if a few tasks have much higher duration than others (skew) or high 'Shuffle Spill (Disk)' values. Then check the DAG Visualization for unexpected extra stages. Finally, review the SQL tab's query plan to verify that expected predicate pushdowns and broadcast joins are present, and confirm that AQE coalesced partitions as expected."
+    }
+  ]
+}

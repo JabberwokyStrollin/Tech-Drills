@@ -1,0 +1,309 @@
+{
+  "topic_id": "cicd-devops",
+  "topic_label": "CI/CD & DevOps",
+  "topic_color": "#2563EB",
+  "tags": ["devops", "infrastructure", "containers", "cloud", "distributed-systems", "security"],
+  "overview_md": "# CI/CD & DevOps\n\n## What Is DevOps?\n\n**DevOps** is a cultural and engineering philosophy that merges software **Dev**elopment and IT **Op**eration**s** into a single, continuous discipline. Rather than throwing code over a wall to an ops team, developers and operators share ownership of the entire software lifecycle — from writing code to running it reliably in production. The core goals are faster delivery, higher quality, and reduced toil through automation.\n\nKey cultural pillars include **CALMS**: **C**ulture, **A**utomation, **L**ean, **M**easurement, and **S**haring. These are not rigid rules but lenses for evaluating whether a team is truly practicing DevOps or just using DevOps tools.\n\n---\n\n## CI/CD: The Engine of DevOps\n\n**CI/CD** stands for **C**ontinuous **I**ntegration / **C**ontinuous **D**elivery (or **D**eployment). It is the practice of automating the steps that take code from a developer's machine to running in production.\n\n### Continuous Integration (CI)\n\n**CI (Continuous Integration)** means every developer merges code into a shared branch frequently — ideally multiple times per day — and each merge triggers an automated pipeline that builds and tests the code. The goal is to detect integration bugs early, before they compound.\n\nA typical CI pipeline:\n\n```\nGit push → Checkout code → Install deps → Lint → Unit tests → Build artifact\n```\n\nPopular CI platforms include **GitHub Actions**, **GitLab CI/CD**, **CircleCI**, **Jenkins**, and **Buildkite**.\n\n### Continuous Delivery vs. Continuous Deployment\n\n- **Continuous Delivery (CD)** means every successful CI build produces a release-ready artifact that *can* be deployed to production at any time — but a human still clicks the button.\n- **Continuous Deployment** goes one step further: every passing build is deployed to production *automatically*, with no human gate.\n\nMost enterprises practice Continuous Delivery; fully automated Continuous Deployment is common at high-trust teams with mature testing and observability.\n\n---\n\n## Pipeline Anatomy\n\nA **pipeline** is a directed graph of **stages** and **jobs**. Each job runs a script in an isolated environment (usually a container or VM). Stages run sequentially; jobs within a stage may run in parallel.\n\n```yaml\n# Example: GitHub Actions workflow\nname: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with:\n          java-version: '21'\n      - run: ./gradlew test\n  build:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: ./gradlew shadowJar\n      - uses: actions/upload-artifact@v4\n        with:\n          name: app-jar\n          path: build/libs/*.jar\n```\n\nKey pipeline concepts:\n- **Artifact**: A versioned, immutable output of a build step (JAR, Docker image, binary).\n- **Cache**: Persisted directories (e.g., Maven `.m2`) reused across runs to speed up builds.\n- **Matrix builds**: Running the same job across multiple configurations (OS, language version) in parallel.\n- **Secrets**: Encrypted values (API keys, credentials) injected at runtime, never stored in source.\n\n---\n\n## Source Control & Branching Strategies\n\n**SCM (Source Control Management)** — almost universally **Git** today — is the single source of truth for code and, increasingly, infrastructure configuration.\n\n### Trunk-Based Development\n\n**Trunk-based development (TBD)** is a strategy where all developers integrate directly to a single long-lived branch (the \"trunk\" or `main`). Short-lived **feature branches** live for hours or at most a day or two before merging. It minimizes merge conflicts and enables true CI.\n\n### GitFlow\n\n**GitFlow** is an older branching model with long-lived `develop`, `release`, and `hotfix` branches alongside `main`. It is well-suited to software that ships in versioned releases (mobile apps, embedded firmware) but introduces integration delay and is incompatible with Continuous Deployment.\n\n### Feature Flags\n\n**Feature flags** (also called feature toggles) decouple deployment from release. Code is merged and deployed behind a flag that is off by default, then gradually enabled for users. This allows trunk-based development even when a feature isn't finished, and supports **canary releases** and **A/B testing** in production.\n\n```java\n// Pseudocode: guarding a new algorithm behind a flag\nif (featureFlags.isEnabled(\"new-ranking-algo\", userId)) {\n    return newRankingService.rank(items);\n} else {\n    return legacyRankingService.rank(items);\n}\n```\n\n---\n\n## Containerization\n\n**Containers** package an application and all its dependencies into a portable, isolated unit that runs identically everywhere. **Docker** is the dominant container runtime.\n\n### Docker Concepts\n\n- **Image**: An immutable, layered filesystem snapshot built from a `Dockerfile`.\n- **Container**: A running instance of an image; ephemeral by design.\n- **Registry**: A storage and distribution system for images (e.g., **Docker Hub**, **Amazon ECR**, **Google Artifact Registry**).\n- **Dockerfile**: A text file of instructions (`FROM`, `RUN`, `COPY`, `CMD`) that builds an image layer by layer.\n\n```dockerfile\n# Multi-stage build: compile in one stage, ship only the binary\nFROM maven:3.9-eclipse-temurin-21 AS builder\nWORKDIR /app\nCOPY . .\nRUN mvn package -DskipTests\n\nFROM eclipse-temurin:21-jre-alpine\nWORKDIR /app\nCOPY --from=builder /app/target/app.jar .\nEXPOSE 8080\nCMD [\"java\", \"-jar\", \"app.jar\"]\n```\n\n**Multi-stage builds** keep final images small and free of build tooling, reducing both attack surface and image pull latency.\n\n### Image Best Practices\n\n- Pin base image digests (`FROM ubuntu@sha256:...`) to prevent silent upstream changes.\n- Run as a **non-root user** inside the container.\n- Use `.dockerignore` to exclude build artifacts and secrets.\n- Minimize layer count; combine `RUN` instructions with `&&` when sensible.\n\n---\n\n## Container Orchestration with Kubernetes\n\n**Kubernetes (K8s)** is an open-source container orchestration platform that automates deploying, scaling, and managing containerized workloads across a cluster of machines.\n\n### Core Abstractions\n\n| Resource | Purpose |\n|---|---|\n| **Pod** | Smallest deployable unit; one or more containers sharing a network and storage namespace |\n| **Deployment** | Declares desired state for a set of Pods; manages rolling updates and rollbacks |\n| **Service** | Stable DNS name and virtual IP that load-balances traffic to matching Pods |\n| **Ingress** | HTTP/HTTPS routing rules at the cluster edge, often backed by Nginx or Traefik |\n| **ConfigMap** | Non-secret configuration data injected as env vars or mounted files |\n| **Secret** | Base64-encoded sensitive data; integrate with a secrets manager in production |\n| **Namespace** | Virtual cluster for isolating resources; used to separate environments or teams |\n| **HorizontalPodAutoscaler (HPA)** | Automatically scales Pod replicas based on CPU/memory or custom metrics |\n| **PersistentVolumeClaim (PVC)** | Requests durable storage from the cluster's storage provisioner |\n\n### Deployment Strategies\n\n- **Rolling update**: Gradually replace old Pods with new ones; zero downtime but brief coexistence of versions.\n- **Blue/Green deployment**: Two identical environments (blue = live, green = new). Traffic is cut over atomically. Rollback is instant.\n- **Canary deployment**: Route a small percentage of traffic to the new version before full rollout.\n\n```yaml\n# Kubernetes Deployment with rolling update strategy\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: my-api\nspec:\n  replicas: 4\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 1\n      maxSurge: 1\n  selector:\n    matchLabels:\n      app: my-api\n  template:\n    metadata:\n      labels:\n        app: my-api\n    spec:\n      containers:\n        - name: my-api\n          image: registry.example.com/my-api:2.1.4\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /health\n              port: 8080\n            initialDelaySeconds: 5\n            periodSeconds: 10\n          resources:\n            requests:\n              cpu: \"250m\"\n              memory: \"256Mi\"\n            limits:\n              cpu: \"1\"\n              memory: \"512Mi\"\n```\n\n### Probes\n\n- **Liveness probe**: Is the container still running correctly? Failure restarts the Pod.\n- **Readiness probe**: Is the container ready to serve traffic? Failure removes it from the Service endpoint list.\n- **Startup probe**: Has the application finished initializing? Prevents liveness probes from killing slow-starting containers.\n\n---\n\n## Infrastructure as Code (IaC)\n\n**IaC (Infrastructure as Code)** means managing and provisioning infrastructure through machine-readable definition files rather than manual processes or interactive UIs. Infrastructure is version-controlled, reviewed, and deployed through the same CI/CD pipeline as application code.\n\n### Terraform\n\n**Terraform** (by HashiCorp) is the most widely used IaC tool. It uses **HCL (HashiCorp Configuration Language)** to declare cloud resources and maintains a **state file** that maps declared resources to real infrastructure.\n\n```hcl\n# Terraform: create an S3 bucket with versioning\nresource \"aws_s3_bucket\" \"data_lake\" {\n  bucket = \"acme-data-lake-prod\"\n  tags = {\n    Environment = \"production\"\n    Team        = \"data-engineering\"\n  }\n}\n\nresource \"aws_s3_bucket_versioning\" \"data_lake\" {\n  bucket = aws_s3_bucket.data_lake.id\n  versioning_configuration {\n    status = \"Enabled\"\n  }\n}\n```\n\nTerraform workflow: `terraform init` → `terraform plan` → `terraform apply`.\n\n**Remote state** (e.g., stored in S3 + DynamoDB for locking) is mandatory in team environments to prevent concurrent state corruption.\n\n### Other IaC Tools\n\n- **AWS CloudFormation**: AWS-native IaC using YAML/JSON templates; deeply integrated with AWS services.\n- **Pulumi**: IaC using general-purpose languages (Python, TypeScript, Go) instead of DSLs.\n- **Ansible**: Agentless configuration management using SSH; excellent for provisioning and app deployment on VMs.\n- **Helm**: Kubernetes package manager; bundles K8s manifests into reusable **charts** with templating.\n\n---\n\n## GitOps\n\n**GitOps** extends IaC by making a Git repository the single source of truth for both application configuration and infrastructure state. An automated operator continuously reconciles the running cluster to match what is declared in Git.\n\n- **ArgoCD** and **Flux** are the leading GitOps operators for Kubernetes.\n- A `git push` to the config repo is the only way to change production — no `kubectl apply` by humans.\n- **Reconciliation loop**: The operator detects drift between desired state (Git) and actual state (cluster) and corrects it automatically.\n\n---\n\n## Artifact Management & Release Versioning\n\n**Artifact registries** store and version build outputs. Examples: **Nexus**, **Artifactory**, **GitHub Packages**, **ECR**.\n\n**Semantic Versioning (SemVer)** uses the format `MAJOR.MINOR.PATCH`:\n- `PATCH`: backwards-compatible bug fix\n- `MINOR`: new backwards-compatible feature\n- `MAJOR`: breaking change\n\n**Immutable tags** (e.g., `v2.1.4`) combined with **immutable registries** prevent the same tag from pointing to different content over time — critical for reproducibility and auditability.\n\n---\n\n## Testing in CI\n\nA robust CI pipeline runs multiple layers of testing:\n\n| Layer | Tool Examples | Speed | Confidence |\n|---|---|---|---|\n| **Unit tests** | JUnit, pytest, Jest | Milliseconds | Logic correctness |\n| **Integration tests** | Testcontainers, Mockito | Seconds–minutes | Component interaction |\n| **Contract tests** | Pact | Seconds | API compatibility across services |\n| **End-to-end (E2E) tests** | Playwright, Cypress, Selenium | Minutes | Full user journey |\n| **Load/performance tests** | k6, Gatling | Minutes–hours | Throughput and latency |\n| **Security scans (SAST)** | SonarQube, Semgrep | Seconds–minutes | Known vulnerability patterns |\n| **Container scanning** | Trivy, Snyk | Seconds | CVEs in image layers |\n\nThe **test pyramid** heuristic: many fast unit tests at the base, fewer integration tests in the middle, a small number of slow E2E tests at the top.\n\n---\n\n## Observability\n\n**Observability** is the ability to understand the internal state of a system from its external outputs. It rests on three pillars:\n\n### Logs\n**Structured logs** (JSON rather than free-form text) are emitted by the application and shipped to a centralized store. Tools: **Elasticsearch/OpenSearch + Logstash/Fluentd + Kibana (ELK/EFK stack)**, **Loki + Grafana**, **Splunk**, **Datadog**.\n\n### Metrics\nNumerical measurements aggregated over time. **Prometheus** scrapes metric endpoints exposed by services; **Grafana** visualizes them. The **RED method** (Rate, Errors, Duration) and **USE method** (Utilization, Saturation, Errors) are common metric frameworks.\n\n### Traces\n**Distributed tracing** tracks a request as it flows through multiple services, assigning a **trace ID** and **spans** to each hop. Tools: **Jaeger**, **Zipkin**, **Tempo**. **OpenTelemetry (OTel)** is the vendor-neutral standard for instrumentation.\n\n### SLOs, SLIs, and SLAs\n\n- **SLI (Service Level Indicator)**: A quantitative measure of service behavior (e.g., 99th-percentile latency, error rate).\n- **SLO (Service Level Objective)**: A target for an SLI (e.g., p99 latency < 200ms over a 30-day window).\n- **SLA (Service Level Agreement)**: A contractual commitment to customers, with financial consequences for breach.\n- **Error budget**: The amount of unreliability permitted before violating an SLO. If the error budget is exhausted, new feature work stops in favor of reliability work.\n\n---\n\n## Security in CI/CD: DevSecOps\n\n**DevSecOps** integrates security practices into every stage of the DevOps lifecycle rather than treating security as a gate at the end.\n\n- **SAST (Static Application Security Testing)**: Scans source code without running it (Semgrep, SonarQube).\n- **DAST (Dynamic Application Security Testing)**: Attacks a running application to find vulnerabilities (OWASP ZAP, Burp Suite).\n- **SCA (Software Composition Analysis)**: Inventories open-source dependencies and flags known **CVEs (Common Vulnerabilities and Exposures)** (Snyk, Dependabot, OWASP Dependency-Check).\n- **Secrets scanning**: Detects accidentally committed secrets (GitGuardian, `git-secrets`, `trufflehog`).\n- **Least privilege**: CI/CD runners should have only the permissions they need; use short-lived **OIDC (OpenID Connect)** tokens instead of long-lived credentials where possible.\n- **SBOM (Software Bill of Materials)**: A machine-readable inventory of all components in an artifact; increasingly required for regulatory compliance.\n\n---\n\n## Release Management & Deployment Patterns\n\n### Environment Promotion\n\nCode typically flows through multiple environments: **dev** → **staging** → **production**. Each promotion gate may require passing tests, a manual approval, or both.\n\n### Rollback Strategies\n\n- **Kubernetes rollback**: `kubectl rollout undo deployment/my-api` reverts to the previous `ReplicaSet`.\n- **Blue/Green rollback**: Re-point the load balancer back to the blue environment.\n- **Database rollback**: The hardest part; forward-only migrations with feature flags are preferable to destructive rollbacks.\n\n### Database Migrations in CI/CD\n\n**Flyway** and **Liquibase** manage versioned SQL migrations applied automatically during deployment. Best practices:\n- Migrations must be **backwards-compatible** for at least one release cycle (expand-and-contract pattern).\n- Never drop a column or rename a table in the same release that stops writing to it.\n\n---\n\n## Advanced Pipeline Patterns\n\n### Pipeline as Code\n\nPipeline definitions live in the repository alongside application code (e.g., `.github/workflows/`, `.gitlab-ci.yml`, `Jenkinsfile`). Changes to the pipeline are reviewed, versioned, and auditable.\n\n### Monorepo CI\n\nIn a **monorepo** (a single repository containing multiple services), pipelines use **path-based triggers** to build only what changed:\n\n```yaml\n# GitHub Actions: only run if service-a code changed\non:\n  push:\n    paths:\n      - 'services/service-a/**'\n```\n\nTools like **Nx**, **Turborepo**, and **Bazel** provide monorepo-aware build graphs with caching.\n\n### Ephemeral Preview Environments\n\n**Preview environments** (also called **review apps**) spin up a full-stack environment for each pull request — unique URL, real database, running services — and are torn down when the PR closes. Enables integration testing and stakeholder review before merge.\n\n### Self-Hosted Runners vs. Cloud Runners\n\n- **Cloud runners** (GitHub-hosted, CircleCI cloud) are managed, elastic, and zero-ops but may have egress constraints or be too slow for large builds.\n- **Self-hosted runners** run on your own infrastructure; required for access to private networks, GPUs, or compliance-mandated air-gapped environments.\n\n---\n\n## Platform Engineering\n\n**Platform Engineering** is the discipline of building and operating an **Internal Developer Platform (IDP)** — a self-service layer that abstracts infrastructure complexity from application developers. Instead of each team managing their own Kubernetes manifests, CI pipelines, and observability config, the platform team provides golden paths: opinionated, automated workflows that encode best practices.\n\nTools like **Backstage** (developer portal), **Crossplane** (K8s-native IaC), and **Port** are common building blocks.\n\n---\n\n## Cost Optimization in CI/CD\n\n- **Build caching**: Cache dependency downloads and intermediate layers; can cut build times by 80%.\n- **Parallelism**: Shard test suites across multiple runners.\n- **Spot/preemptible instances**: Use for non-critical pipeline steps to reduce compute cost.\n- **Pipeline efficiency metrics**: Track **DORA metrics** — **D**eployment frequency, **L**ead time for changes, **C**hange failure rate, **T**ime to restore service — as proxies for pipeline health and team performance.\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What is the core goal of CI (Continuous Integration) and how does it differ from simply running tests?",
+      "a": "CI is about integrating code into a shared branch frequently — multiple times per day — so that integration bugs surface immediately rather than accumulating. Simply running tests on a local branch doesn't catch conflicts between developers' changes; CI enforces the merge and test loop against the shared codebase."
+    },
+    {
+      "id": 2,
+      "q": "What is the practical difference between Continuous Delivery and Continuous Deployment?",
+      "a": "Continuous Delivery means every successful pipeline build produces a release-ready artifact that could be deployed to production but isn't deployed automatically — a human still approves the release. Continuous Deployment removes that human gate entirely; every passing build ships to production automatically."
+    },
+    {
+      "id": 3,
+      "q": "What are the DORA metrics and why are they used?",
+      "a": "DORA metrics are four measures of software delivery performance: Deployment Frequency, Lead Time for Changes, Change Failure Rate, and Time to Restore Service. They are used as proxy indicators for overall DevOps team health because they correlate strongly with both organizational performance and developer experience."
+    },
+    {
+      "id": 4,
+      "q": "What is a pipeline artifact and why should artifacts be immutable?",
+      "a": "An artifact is a versioned output of a build step — a JAR, Docker image, or compiled binary — stored in a registry. Immutability means the same version tag always refers to the same content, which is critical for reproducibility, auditability, and safe rollback: you can redeploy a known-good version without worrying it has silently changed."
+    },
+    {
+      "id": 5,
+      "q": "Explain the difference between a liveness probe and a readiness probe in Kubernetes.",
+      "a": "A liveness probe determines whether a container is still functioning; failure causes Kubernetes to restart the Pod. A readiness probe determines whether the container is ready to receive traffic; failure removes it from the Service's endpoint list without restarting it, which is the correct behavior during startup or temporary overload."
+    },
+    {
+      "id": 6,
+      "q": "What problem does a startup probe solve in Kubernetes that liveness probes alone cannot?",
+      "a": "Liveness probes begin immediately and may kill a slow-starting container before it has a chance to initialize. A startup probe disables liveness checking until the application signals it has successfully started, preventing premature restarts for services with long initialization paths like JVM applications loading large datasets."
+    },
+    {
+      "id": 7,
+      "q": "What is trunk-based development and why does it enable true CI?",
+      "a": "Trunk-based development requires all developers to integrate directly into a single shared branch, with feature branches living no more than a day or two. It enables true CI because integration happens continuously rather than in large batches; the longer a branch lives, the more it diverges and the more painful the eventual merge."
+    },
+    {
+      "id": 8,
+      "q": "How do feature flags decouple deployment from release, and what operational risk do they introduce?",
+      "a": "Feature flags let code be deployed to production in a disabled state and gradually enabled per user segment, making deployment a non-event separate from the customer-visible launch. The operational risk is flag debt: abandoned flags accumulate in codebases, creating complexity and potential logic errors if they are never cleaned up."
+    },
+    {
+      "id": 9,
+      "q": "What is the purpose of a Docker multi-stage build?",
+      "a": "A multi-stage build uses separate build and runtime stages so that compilers, test frameworks, and build tools never end up in the final image. The result is a smaller image with a reduced attack surface, faster pull times, and no accidental exposure of source code or credentials used during compilation."
+    },
+    {
+      "id": 10,
+      "q": "Why should Docker containers run as a non-root user?",
+      "a": "If a process inside a container is compromised, running as root gives the attacker root-level access to the container and potentially to the host via container escape vulnerabilities. Running as an unprivileged user limits the blast radius of a compromise to only what that user can access."
+    },
+    {
+      "id": 11,
+      "q": "What is the difference between a Kubernetes Deployment and a Pod?",
+      "a": "A Pod is the smallest deployable unit — one or more containers sharing network and storage. A Deployment is a higher-level controller that declares how many Pod replicas should exist and manages their lifecycle, including rolling updates and rollbacks. You almost never create bare Pods in production."
+    },
+    {
+      "id": 12,
+      "q": "How does a Kubernetes Service provide stable network identity to a set of Pods?",
+      "a": "A Service selects Pods via label selectors and provides a stable virtual IP (ClusterIP) and DNS name that persists even as individual Pods are created and destroyed. The kube-proxy component load-balances traffic from the Service IP to the current set of healthy matching Pods."
+    },
+    {
+      "id": 13,
+      "q": "What is a HorizontalPodAutoscaler and what does it need to function correctly?",
+      "a": "An HPA automatically adjusts the number of Pod replicas based on observed CPU utilization, memory usage, or custom metrics from an adapter. It requires resource requests to be declared on containers — without them, Kubernetes cannot compute utilization percentages and the HPA will not scale."
+    },
+    {
+      "id": 14,
+      "q": "Compare a rolling update deployment strategy to a blue/green deployment strategy.",
+      "a": "A rolling update gradually replaces old Pods with new ones, keeping the service alive throughout but briefly running two versions simultaneously — which can be a problem for database schema changes. Blue/green maintains two full environments and switches traffic atomically, enabling instant rollback but doubling infrastructure cost during the cutover window."
+    },
+    {
+      "id": 15,
+      "q": "What is a canary deployment and what makes it more complex to implement than a simple rolling update?",
+      "a": "A canary deployment routes a small percentage of production traffic (e.g., 5%) to the new version while the rest goes to the stable version. It is more complex because it requires traffic splitting at the ingress or service mesh layer, careful metric monitoring to decide whether to proceed or abort, and a defined promotion strategy."
+    },
+    {
+      "id": 16,
+      "q": "What is Terraform state and why is remote state with locking mandatory in team environments?",
+      "a": "Terraform state is a JSON file mapping declared HCL resources to real infrastructure identifiers. Without remote state, two engineers running `terraform apply` simultaneously can corrupt the state file and create duplicate or conflicting resources. Remote state stored in S3 with DynamoDB locking serializes access, preventing concurrent mutations."
+    },
+    {
+      "id": 17,
+      "q": "What is the expand-and-contract pattern for database migrations in CI/CD?",
+      "a": "The expand-and-contract pattern deploys schema changes in two phases: first expand (add the new column/table while keeping the old one), then contract (remove the old column/table in a subsequent release after all application code has migrated). This ensures backwards compatibility during rolling deployments where old and new code run simultaneously."
+    },
+    {
+      "id": 18,
+      "q": "What does SemVer's MAJOR.MINOR.PATCH convention communicate to consumers of a library?",
+      "a": "A PATCH increment means a backwards-compatible bug fix; consumers can upgrade safely. A MINOR increment means new backwards-compatible features; consumers can upgrade without changes. A MAJOR increment signals a breaking change; consumers must review and potentially update their integration before upgrading."
+    },
+    {
+      "id": 19,
+      "q": "What is GitOps and how does it differ from traditional CI/CD deployment pipelines?",
+      "a": "GitOps treats a Git repository as the single source of truth for both application and infrastructure state, with an automated operator (ArgoCD, Flux) continuously reconciling the cluster to match what is declared in Git. Traditional pipelines push changes imperatively; GitOps operators pull desired state from Git and correct drift, providing stronger auditability and self-healing behavior."
+    },
+    {
+      "id": 20,
+      "q": "What is a GitOps reconciliation loop and what happens when drift is detected?",
+      "a": "The reconciliation loop is a continuous process where the GitOps operator compares the desired state in Git to the actual state in the cluster. When it detects drift — for example, someone ran `kubectl edit` directly — it overwrites the cluster state to match Git, effectively preventing ad-hoc changes from persisting."
+    },
+    {
+      "id": 21,
+      "q": "What are the three pillars of observability and what does each one tell you?",
+      "a": "Logs capture discrete events with contextual detail, useful for debugging specific requests. Metrics are aggregated numerical measurements over time, useful for alerting on trends. Traces track a request's journey across multiple services, useful for identifying latency and failure points in distributed systems. Together they enable understanding a system's internal state from its external outputs."
+    },
+    {
+      "id": 22,
+      "q": "What is the RED method for defining service metrics?",
+      "a": "RED stands for Rate (requests per second), Errors (error rate or count), and Duration (latency distribution, especially p99). It is a concise framework for defining SLIs for any request-driven service and provides the minimal set of metrics needed to detect service degradation quickly."
+    },
+    {
+      "id": 23,
+      "q": "What is an error budget and how does it affect engineering team behavior?",
+      "a": "An error budget is the amount of allowed unreliability within an SLO window — for example, 0.1% of requests can fail in a 30-day period. When the budget is consumed, new feature work stops and the team focuses on reliability improvements. This creates a data-driven mechanism for balancing velocity against stability."
+    },
+    {
+      "id": 24,
+      "q": "What is OpenTelemetry and why has it become the preferred instrumentation standard?",
+      "a": "OpenTelemetry (OTel) is a vendor-neutral, CNCF-hosted standard for generating and exporting telemetry data (traces, metrics, logs) from applications. It has become preferred because it lets teams instrument once and export to any backend (Jaeger, Datadog, Grafana Tempo) without rewriting instrumentation code when switching vendors."
+    },
+    {
+      "id": 25,
+      "q": "What is a distributed trace and what information does a span contain?",
+      "a": "A distributed trace is a complete record of a request's journey through multiple services, identified by a shared trace ID propagated in headers. Each span represents one unit of work (an HTTP call, a database query) and contains a service name, operation name, timestamps, status, and optional key-value attributes for context."
+    },
+    {
+      "id": 26,
+      "q": "What is SAST and what can it detect that a standard test suite cannot?",
+      "a": "SAST (Static Application Security Testing) analyzes source code without executing it, looking for patterns that indicate security vulnerabilities like SQL injection, insecure deserialization, or hardcoded credentials. A test suite validates functional behavior; SAST catches security anti-patterns that tests typically don't exercise."
+    },
+    {
+      "id": 27,
+      "q": "What is SCA (Software Composition Analysis) and why is it increasingly required?",
+      "a": "SCA inventories an application's open-source dependencies and cross-references them against CVE databases to identify vulnerable versions. It is increasingly required by security frameworks and regulations (SOC 2, FedRAMP, executive orders on software supply chain security) because transitive dependency vulnerabilities — like Log4Shell — are now a primary attack vector."
+    },
+    {
+      "id": 28,
+      "q": "What is an SBOM and why is it valuable in a regulated environment?",
+      "a": "A Software Bill of Materials is a machine-readable inventory of all components (libraries, packages, versions) included in a software artifact. It enables rapid response when a new CVE is disclosed — you can instantly determine which deployed services are affected — and is becoming a contractual requirement for software sold to government entities."
+    },
+    {
+      "id": 29,
+      "q": "Why should CI/CD pipelines use short-lived OIDC tokens instead of long-lived credentials?",
+      "a": "Long-lived credentials (AWS access keys, service account keys) stored as pipeline secrets are a high-value target; if stolen, they grant durable access. OIDC-federated tokens are issued dynamically for each pipeline run and expire quickly, so there is nothing persistent to steal and the attack window is measured in minutes rather than months."
+    },
+    {
+      "id": 30,
+      "q": "What is the test pyramid and how should the proportion of tests at each layer be structured?",
+      "a": "The test pyramid describes a three-layer testing strategy: many fast unit tests at the base (testing individual functions in isolation), fewer integration tests in the middle (testing component interactions with real dependencies), and a small number of slow end-to-end tests at the top (testing full user journeys). Inverting this — too many E2E tests — leads to slow, fragile pipelines."
+    },
+    {
+      "id": 31,
+      "q": "What problem do contract tests (e.g., Pact) solve that integration tests cannot easily address?",
+      "a": "Contract tests verify that a consumer and provider agree on the shape of an API without requiring both services to be running simultaneously. This lets teams test API compatibility in isolation during CI, catching breaking changes before they are deployed, even in a polyglot microservices environment where spinning up full integration environments is expensive."
+    },
+    {
+      "id": 32,
+      "q": "What is Helm and what problem does it solve for Kubernetes deployments?",
+      "a": "Helm is a package manager for Kubernetes that bundles related manifests into reusable, versioned charts with templating support. It solves the problem of duplicated YAML across environments — instead of maintaining separate files for dev, staging, and production, you maintain one chart with values files that override environment-specific settings."
+    },
+    {
+      "id": 33,
+      "q": "What is the difference between a Kubernetes ConfigMap and a Secret, and how should Secrets be handled in production?",
+      "a": "ConfigMaps hold non-sensitive configuration (feature flags, URLs); Secrets hold sensitive data and are base64-encoded at rest in etcd. In production, Secrets should not hold plaintext credentials directly — instead, integrate with an external secrets manager (HashiCorp Vault, AWS Secrets Manager) via the External Secrets Operator so that credentials are never stored in Git or raw in the cluster."
+    },
+    {
+      "id": 34,
+      "q": "What is path-based triggering in monorepo CI and why is it critical for pipeline efficiency?",
+      "a": "Path-based triggering runs a pipeline job only when files under a specific directory changed — for example, only building and testing `services/auth` when its code is modified. Without it, a commit touching any file in a monorepo triggers full builds of all services, leading to hour-long pipelines and massive compute waste."
+    },
+    {
+      "id": 35,
+      "q": "What is an ephemeral preview environment and what class of bugs does it catch before merge?",
+      "a": "A preview environment is a full-stack deployment — running services, database, networking — created automatically for each pull request and destroyed when it is closed. It catches integration bugs that only surface when services run together, enables QA review against realistic data, and lets stakeholders validate features before they ever reach a shared staging environment."
+    },
+    {
+      "id": 36,
+      "q": "What is Ansible and how does it differ from Terraform in its approach to infrastructure management?",
+      "a": "Ansible is an agentless configuration management and provisioning tool that executes ordered playbooks over SSH. Terraform is a declarative tool — you describe end state and it figures out the diff. Ansible is procedural and excels at application deployment and server configuration; Terraform is better suited for provisioning and lifecycle management of cloud resources."
+    },
+    {
+      "id": 37,
+      "q": "What is an Internal Developer Platform (IDP) and what problem does it solve at scale?",
+      "a": "An IDP is a self-service layer, built by a platform engineering team, that abstracts infrastructure complexity from application developers. It solves the cognitive overhead problem at scale: without it, every team must become experts in Kubernetes, Terraform, observability tooling, and security scanning — an unrealistic burden that slows delivery and causes inconsistency."
+    },
+    {
+      "id": 38,
+      "q": "What is Backstage and what capabilities does it typically provide?",
+      "a": "Backstage is an open-source developer portal framework from Spotify that serves as a centralized catalog of services, libraries, pipelines, and documentation. It typically provides a software catalog with ownership information, golden-path scaffolding templates, a TechDocs documentation hub, and plugin integrations with CI/CD, cloud providers, and monitoring tools."
+    },
+    {
+      "id": 39,
+      "q": "What is Prometheus's scraping model and how does it differ from a push-based metrics system?",
+      "a": "Prometheus scrapes metric endpoints exposed by services at regular intervals (pull model), meaning Prometheus controls the collection cadence and services don't need to know where Prometheus is. Push-based systems require services to know the metrics endpoint address. The pull model simplifies service configuration and makes it easy to detect when a service stops responding entirely."
+    },
+    {
+      "id": 40,
+      "q": "What does the CALMS framework stand for and what does it describe?",
+      "a": "CALMS stands for Culture, Automation, Lean, Measurement, and Sharing. It is a framework for assessing organizational DevOps maturity — not just tooling adoption. Culture (collaboration over silos), Automation (eliminate manual toil), Lean (minimize waste), Measurement (data-driven decisions), and Sharing (transparent knowledge) together describe what a healthy DevOps organization looks like."
+    },
+    {
+      "id": 41,
+      "q": "What is the Kubernetes resource request vs. limit distinction and what happens when each is exceeded?",
+      "a": "A resource request is the guaranteed minimum CPU/memory a Pod will receive; the scheduler uses requests for placement decisions. A limit is the ceiling a container may consume. Exceeding the CPU limit causes throttling; exceeding the memory limit causes the container to be OOMKilled. Setting requests without limits is risky on shared clusters because noisy containers can starve neighbors."
+    },
+    {
+      "id": 42,
+      "q": "How does a Kubernetes Ingress differ from a Service of type LoadBalancer?",
+      "a": "A Service of type LoadBalancer provisions a cloud load balancer per service — expensive at scale. An Ingress is a single entry point that routes HTTP/HTTPS traffic to multiple backend Services based on host and path rules, requiring only one load balancer for the entire cluster. This is far more cost-effective and provides centralized TLS termination and routing logic."
+    },
+    {
+      "id": 43,
+      "q": "What is a Kubernetes Namespace and how is it used to separate concerns?",
+      "a": "A Namespace is a virtual cluster within a Kubernetes cluster used to isolate groups of resources. Teams use namespaces to separate environments (dev, staging, prod on the same cluster), individual microservice teams, or system workloads from application workloads. RBAC policies and network policies can be scoped to a namespace for access control and traffic isolation."
+    },
+    {
+      "id": 44,
+      "q": "What is a PersistentVolumeClaim (PVC) and how does it decouple storage from Pod lifecycle?",
+      "a": "A PVC is a request for durable storage from the cluster's storage provisioner. Because a PVC exists independently of any Pod, data persists when a Pod is restarted, rescheduled, or deleted. The Pod mounts the PVC as a volume, and the underlying PersistentVolume may be an EBS volume, NFS share, or other durable backend."
+    },
+    {
+      "id": 45,
+      "q": "What is `kubectl rollout undo` and what are its limitations as a rollback strategy?",
+      "a": "`kubectl rollout undo deployment/name` reverts a Deployment to its previous ReplicaSet, which is fast and requires no redeployment. Its main limitation is that it only reverts the container image and Pod spec — it does not roll back database migrations, configuration changes in external systems, or any side effects the new version had on persistent state."
+    },
+    {
+      "id": 46,
+      "q": "What is secrets scanning in a CI pipeline and what tools implement it?",
+      "a": "Secrets scanning checks commits and repository history for accidentally committed credentials — API keys, private keys, connection strings. Tools like GitGuardian, trufflehog, and git-secrets scan each commit or the full history using entropy analysis and regex patterns for known secret formats, blocking merges or alerting when secrets are found."
+    },
+    {
+      "id": 47,
+      "q": "What is the principle of least privilege as applied to CI/CD runners and why does it matter?",
+      "a": "Least privilege means giving a CI runner only the permissions it needs to execute its specific job — for example, read-only registry pull access for a test stage, and write access only for the publish stage. Runners are high-value targets because they execute code from merged PRs; over-privileged runners can become a lateral movement vector if a supply chain attack compromises a dependency."
+    },
+    {
+      "id": 48,
+      "q": "What is Trivy and how is container scanning typically integrated into a pipeline?",
+      "a": "Trivy is an open-source vulnerability scanner that checks Docker images for known CVEs in OS packages and application dependencies. It is typically integrated as a pipeline step after the image build stage — the pipeline fails if Trivy finds HIGH or CRITICAL vulnerabilities without a documented exception — preventing vulnerable images from ever reaching a registry."
+    },
+    {
+      "id": 49,
+      "q": "What is the GitFlow branching model and in what class of project does it remain appropriate?",
+      "a": "GitFlow uses long-lived `develop`, `release`, and `hotfix` branches alongside `main`, with features branched off `develop` and merged back. It remains appropriate for software shipped as versioned releases — mobile apps, firmware, commercial off-the-shelf products — where multiple versions must be maintained and patched simultaneously. It is a poor fit for services that deploy continuously."
+    },
+    {
+      "id": 50,
+      "q": "What is Crossplane and how does it extend Kubernetes's declarative model to cloud infrastructure?",
+      "a": "Crossplane is a CNCF project that lets you define and provision cloud resources (RDS databases, S3 buckets, VPCs) as Kubernetes custom resources using standard kubectl and GitOps tooling. This unifies application and infrastructure management under a single control plane and enables platform teams to expose curated, self-service infrastructure abstractions to developers."
+    },
+    {
+      "id": 51,
+      "q": "How does build caching improve CI pipeline performance and what are the risks of stale caches?",
+      "a": "Build caching persists downloaded dependencies (Maven artifacts, npm packages, pip packages) between runs, eliminating repeated network downloads that can account for 70-80% of build time. Stale caches risk serving an old version of a dependency if a version constraint was loosened or a transitive dependency changed, leading to bugs that only reproduce in CI — cache busting by key (e.g., hash of lock files) mitigates this."
+    },
+    {
+      "id": 52,
+      "q": "What is a matrix build strategy in CI and when should you use it?",
+      "a": "A matrix build runs the same job across multiple combinations of variables — OS versions, language runtimes, dependency versions — in parallel. It is appropriate for library maintainers who must guarantee compatibility across environments (Python 3.10/3.11/3.12 on Linux/macOS) and for catching platform-specific bugs before users report them."
+    },
+    {
+      "id": 53,
+      "q": "What is a service mesh and what capabilities does it add beyond what Kubernetes Services provide natively?",
+      "a": "A service mesh (Istio, Linkerd) deploys a sidecar proxy alongside each Pod to intercept all inter-service traffic. It provides mTLS (mutual TLS) encryption, fine-grained traffic management (retries, timeouts, circuit breaking), canary routing at the percentage level, and rich distributed tracing — capabilities that Kubernetes Services alone do not offer without application-level code changes."
+    },
+    {
+      "id": 54,
+      "q": "What is a circuit breaker pattern and how does it interact with a CI/CD deployment?",
+      "a": "A circuit breaker monitors calls to a downstream service and, after a threshold of failures, stops sending requests and returns a fallback response — preventing cascading failures. In a CI/CD context, a new deployment that degrades a downstream service can trip the circuit breaker in callers, which surfaces the degradation in metrics and may trigger an automated rollback in progressive delivery tools like Argo Rollouts."
+    },
+    {
+      "id": 55,
+      "q": "What makes a Jenkinsfile different from a GitHub Actions workflow file, and what is the principal advantage of Jenkins in large enterprise environments?",
+      "a": "A Jenkinsfile is a Groovy-based DSL that defines a declarative or scripted pipeline, stored in the repo and processed by a Jenkins controller. GitHub Actions uses YAML and runs on GitHub's infrastructure. Jenkins's principal enterprise advantage is its flexibility and 1,800+ plugins, which accommodate complex, heterogeneous toolchains and air-gapped environments where SaaS CI cannot reach internal artifact registries or test infrastructure."
+    },
+    {
+      "id": 56,
+      "q": "What is DAST and how does it complement SAST in a DevSecOps pipeline?",
+      "a": "DAST (Dynamic Application Security Testing) attacks a running application — sending malformed inputs, probing for injection vulnerabilities, testing authentication bypass — finding flaws that only manifest at runtime. SAST finds vulnerabilities in source code without running it. They are complementary: SAST is fast and catches code-level anti-patterns early; DAST catches behavioral vulnerabilities that emerge from how the application handles real requests."
+    },
+    {
+      "id": 57,
+      "q": "How do Flyway and Liquibase manage database migrations in a CI/CD pipeline?",
+      "a": "Both tools maintain a versioned changelog of SQL (or XML/YAML) migration scripts and a metadata table in the database recording which migrations have been applied. On each deployment, the tool applies any pending migrations in order, making schema changes reproducible and automatable without manual DBA intervention. Flyway is simpler with a convention-based naming scheme; Liquibase supports rollback scripts and XML-based changelogs."
+    },
+    {
+      "id": 58,
+      "q": "What is a self-hosted runner and what compliance or technical scenarios require one?",
+      "a": "A self-hosted runner is a CI agent running on infrastructure you control rather than the CI platform's cloud. It is required when jobs need access to resources not reachable from the public internet (internal artifact registries, test databases), when compliance mandates that source code and build artifacts never leave a corporate network, or when specialized hardware (GPUs, specific OS versions) is needed."
+    },
+    {
+      "id": 59,
+      "q": "At a Staff Engineer level, how would you design a CI/CD architecture for 50+ microservices deployed on Kubernetes while minimizing both pipeline toil and time-to-production?",
+      "a": "The architecture should combine a monorepo with path-based triggering (so only changed services build), a reusable pipeline library encoding all security scanning and testing standards, a GitOps operator (ArgoCD) managing progressive delivery with automatic analysis and rollback, and a developer portal (Backstage) providing scaffolded golden paths. Service teams own their Helm values; the platform team owns the pipeline library and promotion gates — separating concerns while maintaining standards."
+    },
+    {
+      "id": 60,
+      "q": "What is progressive delivery and how does it extend traditional CI/CD?",
+      "a": "Progressive delivery is a strategy that releases new versions to incrementally larger user segments — canary, then a percentage rollout, then full traffic — while continuously comparing error rates and latency against baselines using automated analysis. Tools like Argo Rollouts and Flagger implement this on Kubernetes. It extends CI/CD by making the deployment itself a feedback loop rather than a binary all-or-nothing event, enabling automated rollback before most users are affected."
+    }
+  ]
+}

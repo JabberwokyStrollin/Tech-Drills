@@ -1,0 +1,309 @@
+{
+  "topic_id": "big-o",
+  "topic_label": "Big-O Notation",
+  "topic_color": "#6366f1",
+  "tags": ["algorithms", "backend", "data-engineering"],
+  "overview_md": "# Big-O Notation\n\n## What Is Big-O?\n\n**Big-O notation** is a mathematical language for describing how the runtime or memory usage of an algorithm scales as the size of its input grows. The \"O\" stands for *Order of*, borrowed from number theory. When we say an algorithm is O(n), we mean its cost grows linearly with the input size n.\n\nBig-O does not measure wall-clock time. It describes *growth rate* — how cost changes relative to input size, ignoring hardware, constants, and lower-order terms. This makes it a hardware-agnostic, language-agnostic way to reason about algorithm efficiency.\n\n**Asymptotic analysis** is the broader mathematical framework; Big-O is the most common notation within it. Other notations exist (Big-Omega Ω, Big-Theta Θ) but Big-O dominates engineering practice because we usually care most about worst-case upper bounds.\n\n---\n\n## The Three Asymptotic Notations\n\n| Notation | Name | Meaning |\n|---|---|---|\n| O(f(n)) | Big-O | Upper bound — algorithm grows *no faster than* f(n) |\n| Ω(f(n)) | Big-Omega | Lower bound — algorithm grows *at least as fast as* f(n) |\n| Θ(f(n)) | Big-Theta | Tight bound — algorithm grows *exactly like* f(n) (within constants) |\n\nIn practice, when engineers say \"this is O(n log n)\", they often mean the tight bound. Context usually clarifies intent.\n\n---\n\n## The Rules for Simplifying Big-O\n\nRaw mathematical expressions get simplified by two rules:\n\n**1. Drop constants.** O(3n) → O(n). Hardware-specific speedups are constant factors; they don't change the growth shape.\n\n**2. Drop lower-order terms.** O(n² + n) → O(n²). As n grows, the dominant term overwhelms smaller ones.\n\nThese rules mean we focus only on the fastest-growing part of the expression.\n\n```\nf(n) = 5n³ + 100n² + 9999\n         ↓\nO(n³)   ← only the dominant term, no constants\n```\n\n---\n\n## Common Complexity Classes (Fastest to Slowest)\n\n### O(1) — Constant Time\n\nThe algorithm takes the same amount of time regardless of input size.\n\n```python\ndef get_first(arr):\n    return arr[0]  # always one operation\n```\n\nExamples: hash map lookup, array index access, stack push/pop.\n\n### O(log n) — Logarithmic Time\n\nThe algorithm cuts the problem in half (or some fraction) each step. **Logarithm (log)** answers the question: \"how many times do I divide n by a base to reach 1?\" In CS, base 2 is assumed unless stated.\n\n```python\ndef binary_search(arr, target):\n    lo, hi = 0, len(arr) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n```\n\nExamples: binary search, balanced BST (Binary Search Tree) operations, heap insert/extract.\n\n### O(n) — Linear Time\n\nCost grows directly with input size. One pass through the data.\n\n```python\ndef find_max(arr):\n    m = arr[0]\n    for x in arr:       # n iterations\n        if x > m:\n            m = x\n    return m\n```\n\nExamples: linear scan, single-pass aggregation, reading a file line by line.\n\n### O(n log n) — Linearithmic Time\n\nThe sweet spot for comparison-based sorting. Arises when you do O(log n) work n times (merge sort's divide step), or n work O(log n) times.\n\n```python\n# Python's built-in sort — Timsort — is O(n log n)\nsorted_list = sorted(unsorted_list)\n```\n\nExamples: Merge Sort, Heap Sort, Quick Sort (average case), FFT (Fast Fourier Transform).\n\n### O(n²) — Quadratic Time\n\nA nested loop over the same input. Doubles of input size → 4x runtime.\n\n```python\ndef bubble_sort(arr):\n    n = len(arr)\n    for i in range(n):          # outer: n\n        for j in range(n - i - 1):  # inner: ~n\n            if arr[j] > arr[j+1]:\n                arr[j], arr[j+1] = arr[j+1], arr[j]\n```\n\nExamples: Bubble Sort, Insertion Sort (worst case), naive duplicate detection, comparing all pairs.\n\n### O(n³) — Cubic Time\n\nTriple-nested loops. Common in naive matrix multiplication.\n\n```python\ndef matrix_multiply(A, B, n):\n    C = [[0]*n for _ in range(n)]\n    for i in range(n):\n        for j in range(n):\n            for k in range(n):   # three nested loops\n                C[i][j] += A[i][k] * B[k][j]\n    return C\n```\n\n### O(2ⁿ) — Exponential Time\n\nEvery additional element doubles the work. Quickly becomes unusable beyond small n (~30).\n\n```python\ndef fib_naive(n):          # recomputes subproblems\n    if n <= 1: return n\n    return fib_naive(n-1) + fib_naive(n-2)\n```\n\nExamples: naive recursive Fibonacci, generating all subsets (power set), brute-force password cracking.\n\n### O(n!) — Factorial Time\n\nThe slowest practical class. Grows faster than exponential. Arises in brute-force permutation problems.\n\nExamples: naive Travelling Salesman Problem (TSP) — checking every possible route.\n\nn=10 → 3,628,800 operations. n=20 → 2.4 × 10¹⁸. Essentially unusable beyond n~12.\n\n---\n\n## Big-O for Space Complexity\n\n**Space complexity** applies the same notation to memory usage instead of time. It counts additional memory the algorithm allocates, not the input itself (that's called **auxiliary space**).\n\n```python\ndef sum_list(arr):         # O(1) space — only one variable\n    total = 0\n    for x in arr:\n        total += x\n    return total\n\ndef copy_list(arr):        # O(n) space — new array of same size\n    return [x for x in arr]\n```\n\nRecursion uses stack space. A recursive function that calls itself n times has O(n) space complexity from the call stack, even if each frame uses O(1) local variables.\n\n---\n\n## Best, Average, and Worst Case\n\nBig-O is notation, not a scenario. You can express best, average, or worst case each in Big-O:\n\n| Case | Quick Sort | Binary Search |\n|---|---|---|\n| Best | O(n log n) | O(1) |\n| Average | O(n log n) | O(log n) |\n| Worst | O(n²) | O(log n) |\n\n**Worst case** is what engineers care about most — it's the guarantee. \"This will never be slower than X.\"\n\n**Average case** matters for probabilistic reasoning; Quick Sort's O(n²) worst case is rare with random pivoting.\n\n**Amortized analysis** spreads cost over a sequence of operations. A dynamic array (like Python's list) appends in O(1) amortized even though occasional resizes cost O(n), because resizes happen rarely enough that the per-operation average stays constant.\n\n---\n\n## Analyzing Code: A Systematic Approach\n\n### Sequential Statements\nAdd the complexities. O(n) + O(n²) = O(n²).\n\n### Nested Loops\nMultiply. A loop of n inside a loop of n = O(n²).\n\n```python\nfor i in range(n):         # O(n)\n    for j in range(n):     # O(n) each\n        process(i, j)      # total: O(n²)\n```\n\n### Independent Loops\nAdd. Two separate O(n) loops = O(n) + O(n) = O(n).\n\n### Recursive Algorithms\nUse the **Master Theorem** or draw a recursion tree.\n\nMaster Theorem covers recurrences of the form:\n```\nT(n) = a·T(n/b) + O(n^d)\n```\nwhere a = number of subproblems, b = factor by which input shrinks, d = cost of work outside recursion.\n\n- If d > log_b(a): O(n^d)\n- If d = log_b(a): O(n^d · log n)\n- If d < log_b(a): O(n^(log_b a))\n\nMerge Sort: a=2, b=2, d=1 → log_2(2)=1 = d → O(n log n). ✓\n\n---\n\n## Common Data Structure Operations\n\n| Structure | Access | Search | Insert | Delete |\n|---|---|---|---|---|\n| Array | O(1) | O(n) | O(n) | O(n) |\n| Linked List | O(n) | O(n) | O(1) | O(1) |\n| Hash Map | O(1) avg | O(1) avg | O(1) avg | O(1) avg |\n| Binary Search Tree (balanced) | O(log n) | O(log n) | O(log n) | O(log n) |\n| Binary Search Tree (unbalanced) | O(n) | O(n) | O(n) | O(n) |\n| Min/Max Heap | O(1) peek | O(n) | O(log n) | O(log n) |\n| Stack / Queue | O(n) | O(n) | O(1) | O(1) |\n\n---\n\n## Common Sorting Algorithm Complexities\n\n| Algorithm | Best | Average | Worst | Space |\n|---|---|---|---|---|\n| Bubble Sort | O(n) | O(n²) | O(n²) | O(1) |\n| Insertion Sort | O(n) | O(n²) | O(n²) | O(1) |\n| Selection Sort | O(n²) | O(n²) | O(n²) | O(1) |\n| Merge Sort | O(n log n) | O(n log n) | O(n log n) | O(n) |\n| Quick Sort | O(n log n) | O(n log n) | O(n²) | O(log n) |\n| Heap Sort | O(n log n) | O(n log n) | O(n log n) | O(1) |\n| Counting Sort | O(n+k) | O(n+k) | O(n+k) | O(k) |\n| Radix Sort | O(nk) | O(nk) | O(nk) | O(n+k) |\n| Timsort | O(n) | O(n log n) | O(n log n) | O(n) |\n\n*k = range of values for non-comparison sorts*\n\n---\n\n## Amortized Analysis Deep Dive\n\n**Amortized analysis** gives the average cost per operation over a sequence, even when individual operations vary wildly.\n\nThree techniques:\n\n**Aggregate method**: Total cost of n operations ÷ n.\n\n**Accounting method**: Assign \"credits\" to cheap operations; spend them on expensive ones. If credits never go negative, the amortized cost is valid.\n\n**Potential method**: Define a potential function Φ representing stored work. Amortized cost = actual cost + ΔΦ.\n\n### Dynamic Array Example\n```\nAppend n items. Resize doubles capacity when full.\nResize costs:  1, 2, 4, 8, ..., n  (powers of 2)\nTotal resize work = 1+2+4+...+n ≈ 2n\nPer operation: 2n / n = O(1) amortized\n```\n\n---\n\n## P vs NP (Brief Overview)\n\n**P** is the class of problems solvable in polynomial time O(n^k) for some constant k. Sorting, shortest path, and spanning trees all fall here.\n\n**NP** (Nondeterministic Polynomial) is the class of problems where a proposed solution can be *verified* in polynomial time, even if finding that solution is hard. The Travelling Salesman Problem and Boolean Satisfiability (SAT) are NP problems.\n\n**NP-Hard**: at least as hard as the hardest NP problems.\n**NP-Complete**: both NP and NP-Hard — the hardest problems in NP.\n\nWhether P = NP is the biggest unsolved problem in computer science. Most believe P ≠ NP, meaning some problems are fundamentally hard to solve even if easy to verify.\n\n---\n\n## Practical Implications for Engineers\n\n### When Big-O Isn't Enough\n\nConstants matter at scale. An O(n log n) algorithm with a large constant can be slower than an O(n²) algorithm for small n. Always profile before optimizing.\n\n**Cache effects**: O(n²) with sequential memory access can outperform O(n log n) with random access due to CPU cache locality. This is why **cache-oblivious algorithms** are a field of study.\n\n### Big-O in Distributed Systems\n\n- **Network I/O** dominates. An O(n) algorithm that makes n network calls is far worse than O(n²) local computation for reasonable n.\n- **Shuffle cost** in MapReduce/Spark: moving data across the network is expensive. Algorithms that minimize shuffles win even if local complexity is higher.\n- **Partition skew**: if one partition has O(n) data while others have O(1), your effective runtime is O(n) regardless of algorithm.\n\n### Big-O in Database Query Planning\n\nQuery planners reason about complexity to choose join strategies:\n- **Nested Loop Join**: O(n·m) — good when one table is tiny\n- **Sort-Merge Join**: O(n log n + m log m) — good for large sorted inputs\n- **Hash Join**: O(n+m) average — good for large unsorted inputs\n\n---\n\n## Quick Reference: Growth Rate Hierarchy\n\n```\nO(1) < O(log n) < O(√n) < O(n) < O(n log n) < O(n²) < O(n³) < O(2ⁿ) < O(n!)\n\nFor n = 1,000,000:\n  O(1)       → 1\n  O(log n)   → ~20\n  O(n)       → 1,000,000\n  O(n log n) → ~20,000,000\n  O(n²)      → 1,000,000,000,000  ← already impractical\n  O(2ⁿ)      → way beyond atoms in the universe\n```\n",
+  "cards": [
+    {
+      "id": 1,
+      "q": "What does Big-O notation actually measure?",
+      "a": "Big-O describes how the runtime or memory usage of an algorithm grows as input size increases — not the actual time in seconds. It characterizes the growth rate, ignoring hardware constants and lower-order terms, so comparisons are hardware-agnostic."
+    },
+    {
+      "id": 2,
+      "q": "Why do we drop constants when simplifying Big-O expressions?",
+      "a": "Constants reflect hardware-specific factors like CPU speed or cache size, not the algorithm's fundamental scaling behavior. Since Big-O describes asymptotic growth, a 3x constant speedup from better hardware doesn't change the growth shape, so O(3n) simplifies to O(n)."
+    },
+    {
+      "id": 3,
+      "q": "Why do we drop lower-order terms in Big-O expressions?",
+      "a": "As n grows toward infinity, the dominant term overwhelms all smaller ones. For O(n² + n), when n = 1,000,000, the n² term is a trillion and the n term is a million — irrelevant. Keeping lower-order terms adds noise without changing the asymptotic characterization."
+    },
+    {
+      "id": 4,
+      "q": "What is the difference between Big-O, Big-Omega, and Big-Theta?",
+      "a": "Big-O gives an upper bound (algorithm grows no faster than f(n)), Big-Omega gives a lower bound (grows at least as fast as f(n)), and Big-Theta gives a tight bound (grows exactly like f(n) within constants). In engineering conversations, \"Big-O\" often informally means the tight bound."
+    },
+    {
+      "id": 5,
+      "q": "What does O(1) mean, and give two real examples?",
+      "a": "O(1) means constant time — the operation takes the same number of steps regardless of input size. Examples include looking up a key in a hash map and accessing an element in an array by index, both of which are single-step operations independent of the collection's size."
+    },
+    {
+      "id": 6,
+      "q": "What does O(log n) mean, and why does binary search achieve it?",
+      "a": "O(log n) means the algorithm halves (or reduces by a fixed fraction) the remaining work each step. Binary search is O(log n) because each comparison eliminates half the remaining candidates, so it takes at most log₂(n) comparisons to find any element in a sorted array."
+    },
+    {
+      "id": 7,
+      "q": "What characterizes an O(n) algorithm?",
+      "a": "An O(n) algorithm does a fixed amount of work per input element — typically a single pass through the data. Doubling the input size doubles the runtime. A linear scan to find a maximum value is the canonical example."
+    },
+    {
+      "id": 8,
+      "q": "Why is O(n log n) the theoretical lower bound for comparison-based sorting?",
+      "a": "Sorting n elements requires distinguishing between n! possible orderings. Each comparison provides one bit of information, so at least log₂(n!) comparisons are needed, which by Stirling's approximation is Θ(n log n). No comparison-based sort can do better asymptotically."
+    },
+    {
+      "id": 9,
+      "q": "What produces O(n²) complexity, and how do you spot it in code?",
+      "a": "O(n²) typically comes from two nested loops that each iterate over the input. In code, look for a loop inside a loop where both bounds depend on n — such as comparing every pair of elements. Bubble sort and naive duplicate detection are classic examples."
+    },
+    {
+      "id": 10,
+      "q": "What is O(2ⁿ) complexity and when does it appear?",
+      "a": "O(2ⁿ) means exponential growth — each additional input element doubles the work. It appears in algorithms that explore every subset (power set enumeration) or make two recursive calls without memoization, like the naive recursive Fibonacci. It becomes impractical beyond about n = 30."
+    },
+    {
+      "id": 11,
+      "q": "What problems have O(n!) complexity and why is it so slow?",
+      "a": "O(n!) arises in brute-force permutation problems, like checking every possible route in the Travelling Salesman Problem. Factorial grows faster than exponential: n=10 yields 3.6 million operations, but n=20 yields 2.4 × 10¹⁸ — completely infeasible for even moderate inputs."
+    },
+    {
+      "id": 12,
+      "q": "How do you compute the complexity of two sequential code blocks?",
+      "a": "You add them and keep only the dominant term. An O(n) loop followed by an O(n²) loop gives O(n) + O(n²) = O(n²). The lower-order term is dropped because it becomes negligible as n grows."
+    },
+    {
+      "id": 13,
+      "q": "How do you compute the complexity of nested loops?",
+      "a": "Multiply the loop complexities. An outer loop that runs n times containing an inner loop that also runs n times is O(n) × O(n) = O(n²). If the inner loop runs log n times, the result is O(n log n)."
+    },
+    {
+      "id": 14,
+      "q": "How do you analyze the complexity of a recursive algorithm without the Master Theorem?",
+      "a": "Draw a recursion tree where each node represents a subproblem and its work. Sum the work at each level, then sum across all levels. This makes the total cost visible as a geometric or arithmetic series that can be evaluated directly."
+    },
+    {
+      "id": 15,
+      "q": "State the Master Theorem and its three cases.",
+      "a": "For T(n) = a·T(n/b) + O(n^d): if d > log_b(a), complexity is O(n^d); if d = log_b(a), it's O(n^d · log n); if d < log_b(a), it's O(n^(log_b a)). It applies when a recurrence divides input by b into a subproblems with O(n^d) extra work per level."
+    },
+    {
+      "id": 16,
+      "q": "Use the Master Theorem to derive Merge Sort's complexity.",
+      "a": "Merge Sort splits into 2 subproblems of size n/2 and merges in O(n): a=2, b=2, d=1. Since log_2(2) = 1 = d, we're in case 2, giving O(n log n). This confirms the well-known Merge Sort bound."
+    },
+    {
+      "id": 17,
+      "q": "What is space complexity, and how does it differ from time complexity?",
+      "a": "Space complexity measures how much additional memory an algorithm allocates relative to input size, using the same Big-O notation. An in-place sort uses O(1) auxiliary space while Merge Sort uses O(n) for scratch arrays. Time measures operations; space measures memory footprint."
+    },
+    {
+      "id": 18,
+      "q": "Why does recursion affect space complexity even when each frame uses O(1) variables?",
+      "a": "Each recursive call pushes a stack frame onto the call stack, consuming memory proportional to the recursion depth. A recursive linear scan with n calls uses O(n) space from the call stack, not O(1), even if each frame holds only a few variables."
+    },
+    {
+      "id": 19,
+      "q": "What is worst-case analysis and why is it typically preferred in engineering?",
+      "a": "Worst-case analysis finds the maximum cost an algorithm can incur for any input of size n. Engineers prefer it because it provides a hard guarantee — regardless of data patterns, the algorithm will never exceed this bound — which is critical for reliability and SLA commitments."
+    },
+    {
+      "id": 20,
+      "q": "What is average-case analysis and when does it matter more than worst-case?",
+      "a": "Average-case analysis computes expected cost over all inputs of size n (often assuming uniform distribution). It matters when worst-case inputs are pathologically rare, such as Quick Sort's O(n²) worst case on already-sorted input, which essentially never occurs with random pivot selection."
+    },
+    {
+      "id": 21,
+      "q": "What is amortized analysis and what problem does it solve?",
+      "a": "Amortized analysis computes the average cost per operation across a sequence of operations, even when individual operations have variable cost. It solves the problem of expensive-but-rare operations (like resizing a dynamic array) making per-operation worst-case analysis misleadingly pessimistic."
+    },
+    {
+      "id": 22,
+      "q": "Explain why dynamic array append is O(1) amortized despite occasional O(n) resizes.",
+      "a": "Resizing doubles capacity, so it happens at sizes 1, 2, 4, 8, … n. Total resize work is 1+2+4+…+n ≈ 2n. Spread over n append operations, the average per operation is 2n/n = O(1). Each cheap append 'pays forward' for the eventual expensive resize."
+    },
+    {
+      "id": 23,
+      "q": "What are the three techniques for amortized analysis?",
+      "a": "The aggregate method divides total cost of n operations by n. The accounting method assigns credits to cheap operations and spends them on expensive ones; valid as long as credits stay non-negative. The potential method defines a potential function Φ; amortized cost equals actual cost plus the change in Φ."
+    },
+    {
+      "id": 24,
+      "q": "What is the time complexity of a hash map lookup, and what can degrade it to O(n)?",
+      "a": "Hash map lookup is O(1) average because the hash function maps keys directly to buckets. It degrades to O(n) worst case when many keys hash to the same bucket (collision), forcing a linear scan of a chain or probe sequence — this happens with poor hash functions or adversarial inputs."
+    },
+    {
+      "id": 25,
+      "q": "Why is an unbalanced BST worse than a balanced one in Big-O terms?",
+      "a": "A balanced BST guarantees height O(log n), so search, insert, and delete are O(log n). An unbalanced BST can degenerate into a linked list (e.g., inserting sorted data into a naive BST), making height O(n) and all operations O(n) in the worst case."
+    },
+    {
+      "id": 26,
+      "q": "What is the time complexity of heap insert and extract-min, and why?",
+      "a": "Both are O(log n). A heap is a complete binary tree of height log n. Insert places the element at the end and sifts it up, taking at most log n comparisons. Extract-min removes the root, places the last element there, and sifts it down — also log n steps."
+    },
+    {
+      "id": 27,
+      "q": "Compare Bubble Sort, Merge Sort, and Quick Sort across best, average, and worst cases.",
+      "a": "Bubble Sort is O(n²) average and worst, O(n) best with early termination. Merge Sort is O(n log n) in all cases with O(n) space. Quick Sort is O(n log n) average but O(n²) worst case (bad pivot), with O(log n) average space from the recursive call stack."
+    },
+    {
+      "id": 28,
+      "q": "Why can non-comparison sorts like Counting Sort achieve O(n+k) — apparently beating the O(n log n) lower bound?",
+      "a": "The O(n log n) lower bound applies only to comparison-based sorts. Non-comparison sorts like Counting Sort exploit the structure of values (e.g., integers in range [0,k]) to place elements directly without comparisons, trading range constraint for speed. They're not general-purpose."
+    },
+    {
+      "id": 29,
+      "q": "What is Timsort and what complexity does it achieve?",
+      "a": "Timsort is Python's and Java's built-in sort, a hybrid of Merge Sort and Insertion Sort. It detects already-sorted 'runs' and merges them. Best case is O(n) on already-sorted data; average and worst case are O(n log n) with O(n) space."
+    },
+    {
+      "id": 30,
+      "q": "What is the complexity of matrix multiplication using the naive algorithm, and what does Strassen's algorithm improve it to?",
+      "a": "The naive triple-nested loop algorithm is O(n³). Strassen's algorithm uses a divide-and-conquer trick to achieve approximately O(n^2.807), reducing the exponent. More recent algorithms approach O(n^2.37), though with large constants that make them impractical for most matrix sizes."
+    },
+    {
+      "id": 31,
+      "q": "What is the complexity of BFS and DFS on a graph, and what does it depend on?",
+      "a": "Both BFS (Breadth-First Search) and DFS (Depth-First Search) are O(V + E), where V is the number of vertices and E is the number of edges. Each vertex is visited once and each edge is examined once, giving a linear relationship to the graph's total size."
+    },
+    {
+      "id": 32,
+      "q": "What is Dijkstra's algorithm's complexity and how does the choice of data structure affect it?",
+      "a": "With a simple array, Dijkstra's is O(V²). Using a binary heap priority queue reduces it to O((V + E) log V). Using a Fibonacci heap achieves the theoretical optimum of O(E + V log V), though Fibonacci heaps have high constant factors making binary heaps preferable in practice."
+    },
+    {
+      "id": 33,
+      "q": "What does O(V + E) mean in graph algorithms, and when does it collapse to O(V²)?",
+      "a": "O(V + E) means cost proportional to vertices plus edges. For sparse graphs (few edges, E ≈ V), this is effectively O(V). For dense graphs (every vertex connects to every other, E ≈ V²), it becomes O(V²). The distinction between sparse and dense graphs is central to algorithm selection."
+    },
+    {
+      "id": 34,
+      "q": "What is the difference between P and NP, and why does it matter for engineering?",
+      "a": "P is the class of problems solvable in polynomial time; NP is the class where solutions can be verified in polynomial time. If P ≠ NP (widely believed), some NP-complete problems have no efficient algorithm, so engineers use approximation algorithms, heuristics, or constraint solving instead of exact solutions."
+    },
+    {
+      "id": 35,
+      "q": "What does 'NP-complete' mean, and name two examples?",
+      "a": "NP-complete problems are both in NP (verifiable in polynomial time) and NP-hard (at least as hard as every NP problem). Solving one NP-complete problem in polynomial time would solve all of NP. Classic examples are Boolean Satisfiability (SAT) and the Travelling Salesman Problem (TSP)."
+    },
+    {
+      "id": 36,
+      "q": "Why do constants matter in practice even though Big-O ignores them?",
+      "a": "For small or moderate input sizes, a large constant can dominate. An O(n log n) algorithm with constant 1000 can be slower than an O(n²) algorithm with constant 1 for n below 1000. Profile before optimizing; Big-O is a guide, not a substitute for benchmarking real workloads."
+    },
+    {
+      "id": 37,
+      "q": "How does CPU cache locality interact with Big-O complexity?",
+      "a": "Modern CPUs are orders of magnitude faster for sequential memory access (cache hits) than random access (cache misses). An O(n²) algorithm with sequential array access can outperform an O(n log n) algorithm with random pointer chasing on real hardware, especially for small n. Cache-oblivious algorithms try to stay cache-friendly at all levels."
+    },
+    {
+      "id": 38,
+      "q": "In a distributed system, why might O(n) with n network calls be worse than O(n²) with local computation?",
+      "a": "Network round trips have latency measured in milliseconds while local operations take nanoseconds — a factor of 10⁶ difference. Making n=1,000 network calls dwarfs n²=1,000,000 local arithmetic operations in wall-clock time. Big-O assumes uniform cost per operation, which breaks down across hardware boundaries."
+    },
+    {
+      "id": 39,
+      "q": "What is shuffle cost in Apache Spark and why does it dominate complexity analysis?",
+      "a": "Shuffle is the redistribution of data across network partitions, required by operations like groupByKey or join. It involves serialization, network transfer, and disk I/O — orders of magnitude costlier than in-memory computation. An algorithm that minimizes shuffles wins at scale even if its local computational complexity is higher."
+    },
+    {
+      "id": 40,
+      "q": "What is partition skew and how does it affect Big-O reasoning in distributed jobs?",
+      "a": "Partition skew occurs when data is unevenly distributed, leaving some partitions with far more records than others. The job's effective runtime is determined by the slowest partition, so O(n log n) distributed sort can degrade to O(k log k) where k >> n/partitions for the hot partition. Cardinality analysis and salting are common mitigations."
+    },
+    {
+      "id": 41,
+      "q": "How does a database query planner reason about Big-O when choosing join strategies?",
+      "a": "The planner estimates cardinalities and chooses among Nested Loop Join (O(n·m), good when one side is tiny), Sort-Merge Join (O(n log n + m log m), good for large sorted inputs), and Hash Join (O(n+m) average, good for large unsorted inputs). Wrong estimates lead to suboptimal plan selection."
+    },
+    {
+      "id": 42,
+      "q": "What is the complexity of constructing a hash map from n elements, and why?",
+      "a": "Building a hash map is O(n) — each of the n elements requires one O(1) average insertion. This is why hash maps are preferred when you build once and query many times: the O(n) build cost is amortized across O(1) lookups, making repeated lookups far cheaper than repeated O(log n) binary searches."
+    },
+    {
+      "id": 43,
+      "q": "What is the time complexity of the two-pointer technique for finding a pair with a target sum in a sorted array?",
+      "a": "The two-pointer technique is O(n). One pointer starts at the left and one at the right; each step moves one pointer inward based on whether the current sum is too large or too small. At most n steps occur before the pointers meet, compared to O(n²) for the naive nested loop approach."
+    },
+    {
+      "id": 44,
+      "q": "What is memoization, and how does it reduce recursive Fibonacci from O(2ⁿ) to O(n)?",
+      "a": "Memoization caches the result of each subproblem the first time it's computed. Naive recursive Fibonacci recomputes fib(n-2) exponentially many times. With memoization, each of the n distinct subproblems is solved exactly once in O(1) work, reducing total work to O(n) time and O(n) space."
+    },
+    {
+      "id": 45,
+      "q": "What is dynamic programming's relationship to Big-O, and how do you estimate a DP solution's complexity?",
+      "a": "Dynamic programming (DP) typically reduces exponential brute force to polynomial time by avoiding recomputation. Complexity equals (number of unique subproblems) × (work per subproblem). A 2D DP table of size n×m with O(1) per cell is O(nm). Identifying the subproblem space determines the complexity."
+    },
+    {
+      "id": 46,
+      "q": "What is the complexity of the sliding window technique for fixed-size window problems?",
+      "a": "The sliding window technique is O(n). By maintaining a window that slides one element at a time — adding the new element and removing the old — it avoids recomputing the window from scratch on each step. This converts what would be an O(n·k) brute force (k = window size) into a single O(n) pass."
+    },
+    {
+      "id": 47,
+      "q": "What is a segment tree and what time complexities does it provide?",
+      "a": "A segment tree is a binary tree built over an array that supports range queries (e.g., range sum, range min) and point updates, both in O(log n). Building the tree takes O(n). It's used when you need many queries and updates on an array, outperforming the naive O(n) per-query alternative."
+    },
+    {
+      "id": 48,
+      "q": "What is a Fenwick tree (Binary Indexed Tree) and when would you use it over a segment tree?",
+      "a": "A Fenwick tree (BIT) supports prefix sum queries and point updates in O(log n) with a much simpler implementation and smaller constant than a segment tree. Use it when you only need prefix sums or cumulative frequency queries; use a segment tree for arbitrary range queries or range updates."
+    },
+    {
+      "id": 49,
+      "q": "What is the complexity of Union-Find (Disjoint Set Union) operations with path compression and union by rank?",
+      "a": "With both path compression and union by rank, each find and union operation is O(α(n)) — the inverse Ackermann function, which grows so slowly it's effectively O(1) for any practical input size. This makes Union-Find essentially linear for n operations."
+    },
+    {
+      "id": 50,
+      "q": "At Staff Engineer level: how would you analyze and argue for an algorithm choice where the theoretically better Big-O option performs worse in production?",
+      "a": "Big-O hides constants, cache behavior, branch prediction, parallelism, and input distribution. The 'better' algorithm may have large constants, poor cache locality, or require preprocessing that dominates for realistic input sizes. The right argument combines asymptotic analysis with profiling data, realistic workload characterization, and hardware context — not theory alone."
+    },
+    {
+      "id": 51,
+      "q": "What is the complexity of Heap Sort and what makes it preferable to Quick Sort in certain scenarios?",
+      "a": "Heap Sort is O(n log n) in all cases — best, average, and worst — with O(1) auxiliary space. Quick Sort has O(n²) worst case. Heap Sort is preferred when you need guaranteed O(n log n) and cannot tolerate worst-case degradation (e.g., real-time systems), even though Quick Sort is faster on average due to cache friendliness."
+    },
+    {
+      "id": 52,
+      "q": "What is O(√n) complexity and what algorithm commonly produces it?",
+      "a": "O(√n) complexity arises when you can stop a search at the square root of the problem size. Trial division for primality testing checks divisors only up to √n because if n has a factor larger than √n, it must have a corresponding one smaller than √n. It falls between O(log n) and O(n) in the complexity hierarchy."
+    },
+    {
+      "id": 53,
+      "q": "What is the complexity of computing the nth Fibonacci number using matrix exponentiation?",
+      "a": "Matrix exponentiation computes Fibonacci in O(log n) time by representing the recurrence as a 2×2 matrix and using fast exponentiation (repeated squaring). This is a dramatic improvement over O(n) DP and exponential naive recursion, and is used in competitive programming for very large n."
+    },
+    {
+      "id": 54,
+      "q": "How does Big-O analysis apply to string operations, and what is the complexity of naive substring search?",
+      "a": "String operations are analyzed in terms of string length. Naive substring search (checking every starting position) is O(n·m) where n is the text length and m is the pattern length. The KMP (Knuth-Morris-Pratt) algorithm reduces this to O(n+m) by preprocessing the pattern to avoid redundant comparisons."
+    },
+    {
+      "id": 55,
+      "q": "What is the complexity of a trie's insert and search operations, and what makes it useful despite O(n) space?",
+      "a": "Trie insert and search are O(k) where k is the key length, independent of the number of keys stored. For dictionary operations on strings, this beats O(k log n) for balanced BSTs. Tries trade O(n·k) space for O(k) time, making them excellent for autocomplete, prefix search, and IP routing tables."
+    },
+    {
+      "id": 56,
+      "q": "What is the complexity of Prim's and Kruskal's algorithms for Minimum Spanning Tree?",
+      "a": "Prim's with a binary heap is O(E log V); Kruskal's is O(E log E) for the sort step, which dominates. For sparse graphs (E ≈ V), Prim's is better. For dense graphs or when edges are pre-sorted, Kruskal's with Union-Find approaches O(E α(V)) — effectively linear. Choice depends on graph density."
+    },
+    {
+      "id": 57,
+      "q": "What is the complexity of topological sort, and what constraint is required?",
+      "a": "Topological sort using DFS or Kahn's algorithm (BFS-based) is O(V + E), the same as a full graph traversal. It requires the graph to be a DAG (Directed Acyclic Graph) — a cycle makes topological ordering impossible. It's used in build systems, dependency resolution, and task scheduling."
+    },
+    {
+      "id": 58,
+      "q": "How do you reason about the Big-O of LRU cache operations?",
+      "a": "An LRU (Least Recently Used) cache achieves O(1) get and put by combining a hash map (for O(1) key lookup) with a doubly linked list (for O(1) insertion and removal of the least recently used item). The hash map stores pointers to list nodes, enabling both operations without traversal."
+    },
+    {
+      "id": 59,
+      "q": "What is the space-time tradeoff in algorithm design, and give a concrete example?",
+      "a": "The space-time tradeoff accepts higher memory use to reduce computation time (or vice versa). Memoization is a classic example: caching computed results uses O(n) extra space to avoid O(2ⁿ) recomputation. Precomputed lookup tables, hash indexes on databases, and prefix sum arrays are engineering-world instances of the same tradeoff."
+    },
+    {
+      "id": 60,
+      "q": "At Staff Engineer level: how do you use Big-O analysis to evaluate a distributed pipeline's scaling limits?",
+      "a": "Model each stage's complexity in terms of data volume, partition count, and shuffle size. Identify the bottleneck stage — usually the one with the worst growth rate or the highest constant on I/O operations. Verify analytically where the knee of the curve is (e.g., O(n log n) Spark sort starts degrading past a certain data size per executor) and validate with load tests at 2x and 10x projected volume."
+    }
+  ]
+}
