@@ -1,0 +1,11 @@
+[
+  {
+    "company": "Kaseya",
+    "roles": [
+      {
+        "title": "Staff Software Engineer",
+        "tags": ["cloud", "data-engineering", "infrastructure", "security", "containers", "streaming", "backend", "language", "distributed-systems"]
+      }
+    ]
+  }
+]

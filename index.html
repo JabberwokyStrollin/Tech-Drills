@@ -76,35 +76,52 @@ header {
 .filter-bar {
   width: 100%;
   max-width: 680px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filter-row {
   display: flex;
   gap: 8px;
-  margin-bottom: 20px;
   align-items: center;
 }
 
-.filter-input {
+.filter-select {
   flex: 1;
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 9px 14px;
+  border-radius: 8px;
+  padding: 8px 28px 8px 12px;
   font-family: 'Syne', sans-serif;
   font-size: 0.82rem;
   color: var(--text);
   outline: none;
+  cursor: pointer;
   transition: border-color 0.15s;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b6b80' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
 }
-.filter-input::placeholder { color: var(--muted); }
-.filter-input:focus { border-color: var(--accent); }
+.filter-select:focus { border-color: var(--accent); }
+.filter-select option { background: var(--card); color: var(--text); }
+.filter-select:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .filter-btn {
   font-family: 'Syne', sans-serif;
   font-size: 0.82rem;
   font-weight: 700;
-  padding: 9px 16px;
-  border-radius: 10px;
+  padding: 8px 16px;
+  border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--card);
   color: var(--muted);
   cursor: pointer;
   transition: all 0.15s;
@@ -126,9 +143,19 @@ header {
   cursor: pointer;
   padding: 4px 8px;
   display: none;
+  white-space: nowrap;
 }
 .filter-clear.visible { display: block; }
 .filter-clear:hover { color: var(--accent2); }
+
+.filter-active-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  color: var(--accent);
+  display: none;
+  padding: 2px 0 0;
+}
+.filter-active-label.visible { display: block; }
 
 /* ── TOPIC GRID ── */
 .section-label {
@@ -537,8 +564,8 @@ header {
 
 /* ── RESPONSIVE ── */
 @media (max-width: 480px) {
-  .filter-bar { flex-wrap: wrap; }
-  .filter-input { min-width: 0; }
+  .filter-row { flex-wrap: wrap; }
+  .filter-select { min-width: 0; }
 }
 </style>
 </head>
@@ -553,16 +580,16 @@ header {
 
 <!-- Filter bar -->
 <div class="filter-bar">
-  <input
-    class="filter-input"
-    id="filterInput"
-    type="text"
-    placeholder="Filter by company + role (e.g. Kaseya, Staff Engineer)"
-    oninput="onFilterInput()"
-    onkeydown="if(event.key==='Enter') applyFilter()"
-  />
-  <button class="filter-btn" id="filterBtn" onclick="applyFilter()">Filter</button>
-  <button class="filter-clear" id="filterClear" onclick="clearFilter()">✕ clear</button>
+  <div class="filter-row">
+    <select class="filter-select" id="companySelect" onchange="onCompanyChange()">
+      <option value="">Select company...</option>
+    </select>
+    <select class="filter-select" id="roleSelect" onchange="onRoleChange()" disabled>
+      <option value="">Select role...</option>
+    </select>
+    <button class="filter-clear" id="filterClear" onclick="clearFilter()">✕ clear</button>
+  </div>
+  <div class="filter-active-label" id="filterActiveLabel"></div>
 </div>
 
 <!-- Topic pills -->
@@ -671,6 +698,7 @@ async function boot() {
 
     document.getElementById('loadingState').style.display = 'none';
     renderPills();
+    loadCompanies();
   } catch (e) {
     document.getElementById('loadingState').style.display = 'none';
     showError(e.message + ' — make sure you are serving this over HTTP (not file://)');
@@ -819,74 +847,90 @@ function updateScoreDisplay() {
 }
 
 // ── FILTER LOGIC ──────────────────────────────────────────────────────────
-function onFilterInput() {
-  const val = document.getElementById('filterInput').value.trim();
-  document.getElementById('filterClear').classList.toggle('visible', val.length > 0);
+let companiesData = [];   // loaded from companies.json
+
+async function loadCompanies() {
+  try {
+    const res = await fetch('companies.json');
+    if (!res.ok) throw new Error('companies.json not found');
+    companiesData = await res.json();
+    populateCompanyDropdown();
+  } catch (e) {
+    // companies.json missing — filter stays hidden/non-functional, not a fatal error
+    console.warn('Filter unavailable:', e.message);
+  }
 }
 
-function applyFilter() {
-  const query = document.getElementById('filterInput').value.trim().toLowerCase();
-  if (!query) { clearFilter(); return; }
-
-  document.getElementById('filterBtn').classList.add('active');
-
-  // Build a relevance map from tags
-  // Tags in each topic are matched against keywords derived from the query
-  const queryWords = query.split(/[\s,\/\-]+/).filter(w => w.length > 1);
-
-  const TAG_MAP = {
-    // role keywords → tag groups
-    'staff': ['backend','language','data-engineering','streaming','devops','infrastructure','security','algorithms','cloud','distributed-systems','containers'],
-    'engineer': ['backend','language','algorithms'],
-    'backend': ['backend','language','distributed-systems'],
-    'data': ['data-engineering','streaming','ml'],
-    'platform': ['data-engineering','infrastructure','devops','cloud'],
-    'devops': ['devops','infrastructure','containers'],
-    'security': ['security'],
-    'ml': ['ml','data-engineering'],
-    'cloud': ['cloud','infrastructure','security'],
-    'java': ['language'],
-    'python': ['language','ml'],
-    'go': ['language','backend'],
-    'golang': ['language','backend'],
-    'aws': ['cloud','infrastructure'],
-    'kubernetes': ['containers'],
-    'k8s': ['containers'],
-    'kafka': ['streaming','data-engineering'],
-    'spark': ['data-engineering','streaming'],
-    'flink': ['streaming','data-engineering'],
-    'terraform': ['infrastructure','devops'],
-    'kaseya': ['cloud','data-engineering','infrastructure','security','containers','backend'],
-  };
-
-  // collect relevant tags from query
-  let relevantTags = new Set();
-  queryWords.forEach(word => {
-    Object.keys(TAG_MAP).forEach(key => {
-      if (key.includes(word) || word.includes(key)) {
-        TAG_MAP[key].forEach(tag => relevantTags.add(tag));
-      }
-    });
+function populateCompanyDropdown() {
+  const sel = document.getElementById('companySelect');
+  companiesData.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.company;
+    opt.textContent = c.company;
+    sel.appendChild(opt);
   });
+}
 
-  // if we got no tag matches, show everything
-  if (relevantTags.size === 0) {
-    filteredIds = allTopics.map(t => t.topic_id);
-  } else {
-    filteredIds = allTopics
-      .filter(t => (t.tags || []).some(tag => relevantTags.has(tag)))
-      .map(t => t.topic_id);
-  }
+function onCompanyChange() {
+  const company = document.getElementById('companySelect').value;
+  const roleSel = document.getElementById('roleSelect');
 
+  // reset role dropdown
+  roleSel.innerHTML = '<option value="">Select role...</option>';
+  roleSel.disabled = !company;
+  clearFilterState();
+
+  if (!company) return;
+
+  const entry = companiesData.find(c => c.company === company);
+  if (!entry) return;
+
+  entry.roles.forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = r.title;
+    opt.textContent = r.title;
+    roleSel.appendChild(opt);
+  });
+}
+
+function onRoleChange() {
+  const company = document.getElementById('companySelect').value;
+  const role = document.getElementById('roleSelect').value;
+
+  if (!company || !role) { clearFilterState(); return; }
+
+  const entry = companiesData.find(c => c.company === company);
+  if (!entry) return;
+  const roleEntry = entry.roles.find(r => r.title === role);
+  if (!roleEntry) return;
+
+  const relevantTags = new Set(roleEntry.tags);
+
+  filteredIds = allTopics
+    .filter(t => (t.tags || []).some(tag => relevantTags.has(tag)))
+    .map(t => t.topic_id);
+
+  document.getElementById('filterClear').classList.add('visible');
+  const label = document.getElementById('filterActiveLabel');
+  label.textContent = `Showing topics for: ${company} — ${role} (${filteredIds.length} matched)`;
+  label.classList.add('visible');
+
+  renderPills();
+}
+
+function clearFilterState() {
+  filteredIds = null;
+  document.getElementById('filterClear').classList.remove('visible');
+  const label = document.getElementById('filterActiveLabel');
+  label.classList.remove('visible');
   renderPills();
 }
 
 function clearFilter() {
-  filteredIds = null;
-  document.getElementById('filterInput').value = '';
-  document.getElementById('filterBtn').classList.remove('active');
-  document.getElementById('filterClear').classList.remove('visible');
-  renderPills();
+  document.getElementById('companySelect').value = '';
+  document.getElementById('roleSelect').innerHTML = '<option value="">Select role...</option>';
+  document.getElementById('roleSelect').disabled = true;
+  clearFilterState();
 }
 
 // ── UTILITIES ─────────────────────────────────────────────────────────────
